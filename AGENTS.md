@@ -4,3 +4,4 @@
 - `cotacao_fornecedores.status_envio` tracks order (pedido) dispatch only; do not reuse it for the quote-link send queue.
 - Price browser notifications are best-effort and use only an existing active worker registration; invalidate price queries independently so mobile notification failures cannot block updates.
 - Every query under the `["cotacao-ativa", lojaId]` key must `select("*")`; the cache is shared across pages and the sidebar, and a partial select wiped `prazo_resposta` from the Painel.
+- Final order quantity overrides and strategy selection live in `ajustesPedidos`/`useFechamentoPedidos`, scoped per quote; compose them after supplier remaps so changing quantity never redistributes the chosen strategy. Send, queue and receipt must consume that same final list, while dispatched snapshots remain unchanged until an explicit resend.

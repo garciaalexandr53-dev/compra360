@@ -1,9 +1,9 @@
 # Roadmap
 
 ## Ajuste nos Pedidos Prontos
-- [ ] Quantidade com −/+ e embalagem fixa, totais e mínimos atualizados.
-- [ ] Retirada ou remanejamento ao zerar, desfazer e persistência por cotação.
-- [ ] Verificar pedidos finais, proteção dos enviados, testes e fluxo no celular/computador.
+- [x] Quantidade com −/+ e embalagem fixa, totais e mínimos atualizados.
+- [x] Retirada ou remanejamento ao zerar, desfazer e persistência por cotação.
+- [x] Verificar pedidos finais, proteção dos enviados, testes e fluxo no celular/computador.
 
 ## Concluído
 - [x] Frente A — Cidade obrigatória: cidade/UF no cadastro inicial da loja, aviso no painel para lojas sem cidade (com edição rápida), selo "Sem cidade" na lista de lojas.

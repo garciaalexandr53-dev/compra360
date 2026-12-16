@@ -1,0 +1,82 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import AnalisePage from "./AnalisePage";
+import { salvarFechamento, carregarFechamento } from "@/lib/ajustesPedidos";
+
+const mocks = vi.hoisted(() => ({ salvar: vi.fn(), update: vi.fn(), del: vi.fn(), dados: {} as Record<string, any[]> }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-test", email: "teste@example.com" } }) }));
+vi.mock("@/hooks/useLojaAtiva", () => ({ useLojaAtiva: () => ({ lojaAtiva: { id: "loja-test", nome: "Loja Teste" } }) }));
+vi.mock("@/components/FeatureGate", () => ({ useFeatureCheck: () => ({ checkPlan: () => true, showPlanos: false, setShowPlanos: vi.fn() }) }));
+vi.mock("@/lib/pedidoItens", () => ({ salvarPedidoEnviado: mocks.salvar, cabecalhoAtualizado: () => "" }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: (table: string) => {
+  const chain: any = { select: () => chain, eq: () => chain, in: () => chain, order: () => chain, limit: () => chain,
+    maybeSingle: async () => ({ data: null, error: null }),
+    update: (p: any) => { mocks.update(table, p); return chain; },
+    delete: () => { mocks.del(table); return chain; },
+    insert: () => chain,
+    then: (resolve: any) => Promise.resolve({ data: mocks.dados[table] || [], error: null }).then(resolve) };
+  return chain;
+} } }));
+vi.mock("@/components/dashboard/SendOrdersModal", () => ({ default: () => null }));
+vi.mock("@/components/analise/NegociacaoModal", () => ({ default: () => null }));
+vi.mock("@/components/PlanosModal", () => ({ default: () => null }));
+vi.mock("@/components/analise/CelebracaoScreen", () => ({ default: () => null }));
+vi.mock("@/components/analise/PainelMovimentacoes", () => ({ default: () => null }));
+
+function abrir(status = "rascunho") {
+  const fornecedores = [ { id: "A", nome: "Atacado A", pedido_minimo: 150 }, { id: "B", nome: "Atacado B", pedido_minimo: 0 } ];
+  const produtos = [ { id: "arroz", nome: "Arroz", quantidade: 2, fator_embalagem: 12, tipo_embalagem: "cx" }, { id: "sal", nome: "Sal", quantidade: 2, fator_embalagem: 1, tipo_embalagem: "un" } ];
+  const precos = [{ cotacao_produto_id: "arroz", fornecedor_id: "A", preco: 5 }, { cotacao_produto_id: "arroz", fornecedor_id: "B", preco: 6 }, { cotacao_produto_id: "sal", fornecedor_id: "B", preco: 3 }];
+  const pedidos = [ { id: "pedido-a", fornecedor_id: "A", status }, { id: "pedido-b", fornecedor_id: "B", status: "rascunho" } ];
+  mocks.dados.pedidos = pedidos;
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  client.setQueryData(["cotacao-ativa", "loja-test"], { id: "cot-test", status: "ativa" });
+  client.setQueryData(["fornecedores"], fornecedores);
+  client.setQueryData(["cotacao-fornecedores", "cot-test"], fornecedores.map(f => ({ fornecedor_id: f.id })));
+  client.setQueryData(["cotacao-produtos", "cot-test"], produtos);
+  client.setQueryData(["precos", "cot-test"], precos);
+  client.setQueryData(["pedidos", "status-fechamento", "cot-test"], pedidos);
+  salvarFechamento("cot-test", { estrategiaId: "melhor-preco", aplicada: true, ajustes: {} });
+  render(<MemoryRouter><QueryClientProvider client={client}><AnalisePage /></QueryClientProvider></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button", { name: /Ver pedidos prontos/ }));
+  return client;
+}
+
+describe("ajuste na tela real de Pedidos Prontos", () => {
+  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.salvar.mockResolvedValue({ numero: 1, atualizado: false }); vi.spyOn(window, "open").mockImplementation(() => null); });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  it("aumenta a caixa e envia a quantidade final, fator e subtotal corretos", async () => {
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
+    await waitFor(() => expect(carregarFechamento("cot-test").ajustes.arroz?.quantidade).toBe(3));
+    expect(mocks.update).toHaveBeenCalledWith("pedidos", { total: 180 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviar pedido para Atacado A" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Enviar pedido para Atacado A" }));
+    await waitFor(() => expect(mocks.salvar).toHaveBeenCalledWith(expect.objectContaining({ items: [expect.objectContaining({ cpId: "arroz", quantidade: 3, fator: 12, preco: 5, total: 180 })] })));
+    expect(window.open).toHaveBeenCalledWith(expect.stringContaining("180"), "_blank");
+  });
+  it("cancelar a retirada mantém a última embalagem e excluir tira o fornecedor vazio", async () => {
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: "Diminuir quantidade de Arroz" }));
+    await waitFor(() => expect(carregarFechamento("cot-test").ajustes.arroz?.quantidade).toBe(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Diminuir quantidade de Arroz" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Diminuir quantidade de Arroz" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(carregarFechamento("cot-test").ajustes.arroz?.quantidade).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Diminuir quantidade de Arroz" }));
+    fireEvent.click(screen.getByRole("button", { name: "Excluir da compra desta cotação" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Enviar pedido para Atacado A" })).not.toBeInTheDocument());
+    expect(mocks.del).toHaveBeenCalledWith("pedidos");
+    expect(carregarFechamento("cot-test").ajustes.arroz).toEqual({ excluido: true });
+  });
+  it("não permite alterar um pedido já enviado", () => {
+    abrir("enviado");
+    expect(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Diminuir quantidade de Arroz" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(carregarFechamento("cot-test").ajustes).toEqual({});
+  });
+});

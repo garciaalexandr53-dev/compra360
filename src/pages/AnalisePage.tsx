@@ -23,7 +23,7 @@ import RemanejarDialog from "@/components/analise/RemanejarDialog";
 import QuantidadePedidoControl from "@/components/analise/QuantidadePedidoControl";
 import RetirarItemPedidoDialog from "@/components/analise/RetirarItemPedidoDialog";
 import { useFechamentoPedidos } from "@/hooks/useFechamentoPedidos";
-import { aplicarAjustesPedidos, comporFechamento, alterarAjuste, sugerirDestinoItem, embalagemPedido, quantidadePedido, type AjustesPedidos } from "@/lib/ajustesPedidos";
+import { comporFechamento, alterarAjuste, sugerirDestinoItem, embalagemPedido, quantidadePedido, type AjustesPedidos } from "@/lib/ajustesPedidos";
 import { useFeatureCheck } from "@/components/FeatureGate";
 import PlanosModal from "@/components/PlanosModal";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -388,7 +388,7 @@ const AnalisePage = () => {
       if (!pedido) return;
       pedidoNumero = pedido.numero;
       atualizado = pedido.atualizado;
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); toast.error("Não foi possível salvar o pedido. Tente novamente antes de enviar."); return; }
     const date = new Date().toLocaleDateString("pt-BR");
     const billingParts: string[] = [];
     if (lojaAtiva) {
@@ -423,7 +423,7 @@ const AnalisePage = () => {
       if (!pedido) { setWhatsappAiLoading(null); return; }
       atualizado = pedido.atualizado;
       pedidoNumero = pedido.numero;
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); setWhatsappAiLoading(null); toast.error("Não foi possível salvar o pedido. Tente novamente antes de enviar."); return; }
     try {
       const resp = await supabase.functions.invoke("ai-automacao", {
         body: { type: "whatsapp-message", fornecedor_id: f.id, cotacao_id: cotacaoAtiva?.id, loja_id: lojaAtiva?.id, items: items.map((it) => ({ ...it, preco: formatNumber(it.preco), total: it.total.toFixed(2) })) },
@@ -472,6 +472,7 @@ const AnalisePage = () => {
   // ---- Gap handlers ----
   const applyGapAjuste = async (gap: GapAnalysis) => {
     if (!gap.ajuste?.viavel || !cotacaoAtiva?.id) return;
+    if (fornecedoresComPedidoEnviado.has(gap.fornecedorId)) return;
     setApplyingGap(gap.fornecedorId);
     try {
       for (const item of gap.ajuste.itens) {
@@ -993,7 +994,8 @@ const AnalisePage = () => {
         {/* 7. CARDS DE ESTRATÉGIA */}
         <div className="space-y-3">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {allScenarioCards.map(({ scenario, badge, badgeColor, badgeBg, displayName }) => {
+          {allScenarioCards.map(({ scenario: scenarioOriginal, badge, badgeColor, badgeBg, displayName }) => {
+            const scenario = selectedScenario?.id === scenarioOriginal.id ? selectedScenario : scenarioOriginal;
             const isSelected = effectiveSelectedId === scenario.id;
             const isApplied = appliedScenarioId === scenario.id;
             const isExpanded = expandedExplanation === scenario.id;
@@ -1013,7 +1015,7 @@ const AnalisePage = () => {
                 <button
                   className="w-full text-left p-4 transition-colors hover:bg-muted/30"
                   onClick={() => {
-                    setSelectedScenario(scenario);
+                    setSelectedScenario(scenarioOriginal);
                     if (mode === "auto") {
                       setMode("manual");
                     }
@@ -1102,7 +1104,7 @@ const AnalisePage = () => {
                       </div>
                     ) : (
                       <Button
-                        onClick={() => applyScenario(scenario)}
+                        onClick={() => applyScenario(scenarioOriginal)}
                         disabled={applyingScenario}
                         className="w-full h-12 text-sm font-bold bg-green-600 hover:bg-green-700 text-white"
                       >
@@ -1252,7 +1254,7 @@ const AnalisePage = () => {
                     <div className="grid grid-cols-2 gap-2 mt-3">
                       <button
                         onClick={() => applyGapAjuste(gap)}
-                        disabled={gap.estrategia !== "ajuste" || !gap.ajuste?.viavel || !!applyingGap}
+                        disabled={gap.estrategia !== "ajuste" || !gap.ajuste?.viavel || alteracaoBloqueada || fornecedoresComPedidoEnviado.has(gap.fornecedorId)}
                         className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-lg text-[11px] font-semibold transition-all ${
                           gap.estrategia === "ajuste" && gap.ajuste?.viavel
                             ? "bg-primary text-primary-foreground hover:opacity-90 shadow-sm"
@@ -1330,7 +1332,7 @@ const AnalisePage = () => {
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-sm font-extrabold font-mono text-foreground">{formatBRL(total)}</span>
-                      <Button size="sm" variant="ghost" className="h-8 w-8 p-0" disabled={alteracaoBloqueada} onClick={() => sendWhatsApp(f)}>
+                      <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={`Enviar pedido para ${f.nome}`} disabled={alteracaoBloqueada} onClick={() => sendWhatsApp(f)}>
                         <Smartphone className="h-4 w-4 text-green-600" />
                       </Button>
                     </div>
@@ -1350,7 +1352,7 @@ const AnalisePage = () => {
                       <thead><tr className="bg-muted/50">
                         <th className="px-3 py-1.5 text-left text-[10px] font-bold uppercase text-muted-foreground">Produto</th>
                         <th className="px-3 py-1.5 text-center text-[10px] font-bold uppercase text-muted-foreground">Qt</th>
-                        <th className="px-3 py-1.5 text-right text-[10px] font-bold uppercase text-muted-foreground">Preço</th>
+                        <th className="px-2 py-1.5 text-right text-[10px] font-bold uppercase text-muted-foreground">Preço un.</th>
                         <th className="px-3 py-1.5 text-right text-[10px] font-bold uppercase text-muted-foreground">Subtotal</th>
                       </tr></thead>
                       <tbody>
@@ -1371,7 +1373,7 @@ const AnalisePage = () => {
                       </tbody>
                     </table>
                     <div className="px-4 py-2 border-t flex items-center gap-2 justify-end">
-                      <Button size="sm" variant="outline" className="text-xs" onClick={() => openReceipt(f)}><FileText className="h-3 w-3 mr-1" /> Conferência</Button>
+                      <Button size="sm" variant="outline" className="text-xs" disabled={alteracaoBloqueada} onClick={() => openReceipt(f)}><FileText className="h-3 w-3 mr-1" /> Conferência</Button>
                       <Button size="sm" variant="outline" className="text-xs" onClick={() => sendWhatsAppAi(f)} disabled={alteracaoBloqueada || whatsappAiLoading === f.id}>
                         {whatsappAiLoading === f.id ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <MessageSquare className="h-3 w-3 mr-1" />} 🤖 IA
                       </Button>
