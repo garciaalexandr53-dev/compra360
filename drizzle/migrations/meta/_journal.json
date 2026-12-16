@@ -36,6 +36,13 @@
       "when": 1791387167270,
       "tag": "0004_desvincular_parceiro_fichas_de_loja",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797462444078,
+      "tag": "0005_restrict_selected_lead_and_asset_policies",
+      "breakpoints": true
     }
   ]
 }

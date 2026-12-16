@@ -1,5 +1,10 @@
 # Roadmap
 
+## Alertas de segurança selecionados
+- [x] Validar o cadastro público de interessados sem permitir identificador/data enviados pelo visitante.
+- [x] Restringir a listagem de imagens de e-mail e logotipos a administradores, preservando links públicos.
+- [x] Verificar as regras e atualizar somente os três alertas selecionados.
+
 ## Ajuste nos Pedidos Prontos
 - [x] Quantidade com −/+ e embalagem fixa, totais e mínimos atualizados.
 - [x] Retirada ou remanejamento ao zerar, desfazer e persistência por cotação.
