@@ -4,20 +4,37 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
 const requestNotificationPermission = async () => {
-  if (!("Notification" in window)) return false;
-  if (Notification.permission === "granted") return true;
-  if (Notification.permission === "denied") return false;
-  const result = await Notification.requestPermission();
-  return result === "granted";
+  try {
+    if (typeof Notification === "undefined") return false;
+    if (Notification.permission === "granted") return true;
+    if (Notification.permission === "denied") return false;
+    const result = await Notification.requestPermission();
+    return result === "granted";
+  } catch {
+    return false;
+  }
 };
 
-const sendBrowserNotification = (fornecedorNome: string, isUpdate: boolean) => {
-  if (Notification.permission === "granted") {
-    new Notification(isUpdate ? "📬 Preços atualizados!" : "📬 Preços recebidos!", {
+const sendBrowserNotification = async (fornecedorNome: string, isUpdate: boolean) => {
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const title = isUpdate ? "📬 Preços atualizados!" : "📬 Preços recebidos!";
+    const options: NotificationOptions = {
       body: `${fornecedorNome} ${isUpdate ? "atualizou" : "enviou"} preços na cotação.`,
       icon: "/favicon-32.png",
       tag: `price-${isUpdate ? "update" : "insert"}`,
-    });
+    };
+    // Use an existing active registration on Android; never wait for or register a worker here.
+    const registration = "serviceWorker" in navigator
+      ? await navigator.serviceWorker.getRegistration()
+      : undefined;
+    if (registration?.active) {
+      await registration.showNotification(title, options);
+    } else {
+      new Notification(title, options);
+    }
+  } catch {
+    // Browser notifications are optional: toasts and price refresh must keep working.
   }
 };
 
@@ -49,11 +66,14 @@ const PriceNotificationListener = () => {
     pendingInserts.current.clear();
     pendingUpdates.current.clear();
 
+    // Refresh independently of optional notifications or supplier name lookups.
+    void queryClient.invalidateQueries({ queryKey: ["precos"] });
+
     // Fornecedores that only inserted (new prices)
     for (const fId of inserts) {
       const nome = await resolveName(fId);
       toast.info(`📬 ${nome} enviou preços!`, { duration: 5000 });
-      sendBrowserNotification(nome, false);
+      void sendBrowserNotification(nome, false);
     }
 
     // Fornecedores that only updated (and didn't also insert)
@@ -61,11 +81,10 @@ const PriceNotificationListener = () => {
       if (!inserts.has(fId)) {
         const nome = await resolveName(fId);
         toast.info(`📬 ${nome} atualizou preços!`, { duration: 5000 });
-        sendBrowserNotification(nome, true);
+        void sendBrowserNotification(nome, true);
       }
     }
 
-    queryClient.invalidateQueries({ queryKey: ["precos"] });
   };
 
   const scheduleFlush = () => {
