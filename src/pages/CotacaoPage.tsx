@@ -17,6 +17,7 @@ import * as XLSX from "xlsx";
 import ImportErpModal from "@/components/ImportErpModal";
 import ModalNovaCotacao from "@/components/cotacao/ModalNovaCotacao";
 import ModalFornecedores from "@/components/cotacao/ModalFornecedores";
+import PrazoCotacaoBadge from "@/components/cotacao/PrazoCotacaoBadge";
 import ModalAiAnalise from "@/components/cotacao/ModalAiAnalise";
 import ModalQtySugestao from "@/components/cotacao/ModalQtySugestao";
 import ModalFornecedorSugestao from "@/components/cotacao/ModalFornecedorSugestao";
@@ -864,6 +865,15 @@ const CotacaoPage = () => {
               <DropdownMenuItem onClick={() => setCancelCotacaoOpen(true)} className="text-destructive focus:text-destructive"><Trash2 className="h-4 w-4 mr-2" /> Excluir cotação</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+        </div>
+      )}
+      {cotacaoAtiva?.id && (
+        <div className="px-3 pt-2">
+          <PrazoCotacaoBadge
+            cotacaoId={cotacaoAtiva.id}
+            prazoIso={(cotacaoAtiva as any)?.prazo_resposta ?? null}
+            onChange={() => queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] })}
+          />
         </div>
       )}
       {/* Toolbar — search + save only */}

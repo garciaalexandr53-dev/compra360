@@ -3,3 +3,4 @@
 - Quote-link send queue state lives in `src/lib/filaEnvio.ts` + `src/hooks/useFilaEnvio.ts`, keyed per cotação id in localStorage; never use a key shared across cotações (it marked suppliers of another quote as sent).
 - `cotacao_fornecedores.status_envio` tracks order (pedido) dispatch only; do not reuse it for the quote-link send queue.
 - Price browser notifications are best-effort and use only an existing active worker registration; invalidate price queries independently so mobile notification failures cannot block updates.
+- Every query under the `["cotacao-ativa", lojaId]` key must `select("*")`; the cache is shared across pages and the sidebar, and a partial select wiped `prazo_resposta` from the Painel.

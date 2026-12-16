@@ -214,6 +214,10 @@ const DashboardPage = () => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cotacao_produtos' }, () => {
         queryClient.invalidateQueries({ queryKey: ["cotacao-item-count"] });
       })
+      // Prazo alterado em outra tela/aparelho aparece no selo sem recarregar
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cotacoes' }, () => {
+        queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
+      })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [queryClient]);

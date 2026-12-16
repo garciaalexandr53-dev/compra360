@@ -180,7 +180,7 @@ const ProdutosPage = () => {
   const { data: cotacaoAtiva } = useQuery({
     queryKey: ["cotacao-ativa", lojaAtiva?.id],
     queryFn: async () => {
-      let query = supabase.from("cotacoes").select("id").eq("status", "ativa").limit(1);
+      let query = supabase.from("cotacoes").select("*").eq("status", "ativa").limit(1);
       if (lojaAtiva?.id) {
         query = query.eq("loja_id", lojaAtiva.id);
       }

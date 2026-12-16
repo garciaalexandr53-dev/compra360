@@ -32,7 +32,7 @@ const LinksPage = () => {
     queryKey: ["cotacao-ativa", lojaAtiva?.id],
     enabled: lojaPronta(lojasLoading, lojasCtx, lojaAtiva),
     queryFn: async () => {
-      let query = supabase.from("cotacoes").select("id, prazo_resposta").eq("status", "ativa");
+      let query = supabase.from("cotacoes").select("*").eq("status", "ativa");
       if (lojaAtiva?.id) query = query.eq("loja_id", lojaAtiva.id);
       else query = query.is("loja_id", null);
       const { data } = await query.limit(1).maybeSingle();

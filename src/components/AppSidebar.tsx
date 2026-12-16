@@ -78,7 +78,7 @@ export function AppSidebar() {
   const { data: cotacaoAtiva } = useQuery({
     queryKey: ["cotacao-ativa", lojaAtiva?.id],
     queryFn: async () => {
-      let query = supabase.from("cotacoes").select("id").eq("status", "ativa");
+      let query = supabase.from("cotacoes").select("*").eq("status", "ativa");
       if (lojaAtiva?.id) query = query.eq("loja_id", lojaAtiva.id);
       else query = query.is("loja_id", null);
       const { data } = await query.limit(1).maybeSingle();
