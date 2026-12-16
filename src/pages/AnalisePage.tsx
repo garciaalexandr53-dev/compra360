@@ -16,10 +16,14 @@ import ReactMarkdown from "react-markdown";
 import NegociacaoModal from "@/components/analise/NegociacaoModal";
 import CelebracaoScreen from "@/components/analise/CelebracaoScreen";
 import SendOrdersModal from "@/components/dashboard/SendOrdersModal";
-import { generateScenarios, analyzeGaps, aplicarRemanejos, sugerirRemanejo, type Scenario, type GapAnalysis } from "@/lib/scenarios";
+import { generateScenarios, analyzeGaps, aplicarRemanejos, sugerirRemanejo, type Scenario, type ScenarioItem, type GapAnalysis } from "@/lib/scenarios";
 import { destinosDosRemanejos, semRemanejosDaOrigem, type Remanejos } from "@/lib/remanejos";
 import { useRemanejos } from "@/hooks/useRemanejos";
 import RemanejarDialog from "@/components/analise/RemanejarDialog";
+import QuantidadePedidoControl from "@/components/analise/QuantidadePedidoControl";
+import RetirarItemPedidoDialog from "@/components/analise/RetirarItemPedidoDialog";
+import { useFechamentoPedidos } from "@/hooks/useFechamentoPedidos";
+import { aplicarAjustesPedidos, comporFechamento, alterarAjuste, sugerirDestinoItem, embalagemPedido, quantidadePedido, type AjustesPedidos } from "@/lib/ajustesPedidos";
 import { useFeatureCheck } from "@/components/FeatureGate";
 import PlanosModal from "@/components/PlanosModal";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,6 +34,8 @@ import { salvarPedidoEnviado, cabecalhoAtualizado } from "@/lib/pedidoItens";
 type Fornecedor = Tables<"fornecedores">;
 
 interface OrderItem {
+  cpId: string;
+  fornecedorId: string;
   produto: string;
   embalagem: string;
   quantidade: number;
@@ -45,9 +51,8 @@ const AnalisePage = () => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { checkPlan, showPlanos, setShowPlanos } = useFeatureCheck();
-  const [scenarios, setScenarios] = useState<Scenario[] | null>(null);
-  const [selectedScenarioBase, setSelectedScenario] = useState<Scenario | null>(null);
-  const [appliedScenarioId, setAppliedScenarioId] = useState<string | null>(null);
+  const [retirarItem, setRetirarItem] = useState<ScenarioItem | null>(null);
+  const [salvandoQuantidade, setSalvandoQuantidade] = useState(false);
   const [applyingScenario, setApplyingScenario] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [sendQueueOpen, setSendQueueOpen] = useState(false);
@@ -180,6 +185,8 @@ const AnalisePage = () => {
       const qt = cp.quantidade || 1;
       const fator = cp.fator_embalagem || 1;
       result[best.fornecedor_id]?.push({
+        cpId: cp.id,
+        fornecedorId: best.fornecedor_id,
         produto: cp.nome || cp.produtos?.nome || "?",
         embalagem: cp.tipo_embalagem || cp.produtos?.embalagem || "un",
         quantidade: qt,
@@ -194,16 +201,24 @@ const AnalisePage = () => {
   // ---- Auto-generate scenarios when data is ready ----
   const hasPrecos = precos.some((p: any) => p.preco !== null && p.preco > 0);
 
+  const scenarios = useMemo(() => {
+    if (!hasPrecos || !cotacaoProdutos.length || !fornecedores.length) return null;
+    try { return generateScenarios(cotacaoProdutos, precos, fornecedores); }
+    catch (e) { console.error("Error generating scenarios:", e); return null; }
+  }, [hasPrecos, cotacaoProdutos, precos, fornecedores]);
+  const { fechamento, definir: definirFechamento } = useFechamentoPedidos(cotacaoAtiva?.id);
+  const selectedScenarioBase = scenarios?.find(s => s.id === fechamento.estrategiaId) ?? null;
+  const appliedScenarioId = fechamento.aplicada ? selectedScenarioBase?.id ?? null : null;
+  const setSelectedScenario = (scenario: Scenario) => {
+    try { definirFechamento({ ...fechamento, estrategiaId: scenario.id, aplicada: false }); }
+    catch { toast.error("Não foi possível guardar a estratégia neste aparelho."); }
+  };
   useEffect(() => {
-    if (hasPrecos && cotacaoProdutos.length > 0 && fornecedores.length > 0 && !scenarios) {
-      try {
-        const result = generateScenarios(cotacaoProdutos, precos, fornecedores);
-        setScenarios(result);
-      } catch (e) {
-        console.error("Error generating scenarios:", e);
-      }
-    }
-  }, [hasPrecos, cotacaoProdutos, precos, fornecedores, scenarios]);
+    setRetirarItem(null);
+    setRemanejarGap(null);
+    setGapResolutions({});
+    setOrdersOpen(false);
+  }, [cotacaoAtiva?.id]);
 
   // Animate progress bar on load
   useEffect(() => {
@@ -255,17 +270,17 @@ const AnalisePage = () => {
   const { remanejos, definir: definirRemanejos } = useRemanejos(cotacaoAtiva?.id);
   const mapaDestinos = useMemo(() => destinosDosRemanejos(remanejos), [remanejos]);
   const selectedScenario = useMemo(
-    () => (selectedScenarioBase ? aplicarRemanejos(selectedScenarioBase, mapaDestinos, precos) : null),
-    [selectedScenarioBase, mapaDestinos, precos],
+    () => (selectedScenarioBase ? comporFechamento(selectedScenarioBase, mapaDestinos, precos, fechamento.ajustes) : null),
+    [selectedScenarioBase, mapaDestinos, precos, fechamento.ajustes],
   );
   const autoScenario = useMemo(
-    () => (autoDecision.scenario ? aplicarRemanejos(autoDecision.scenario, mapaDestinos, precos) : null),
-    [autoDecision.scenario, mapaDestinos, precos],
+    () => (autoDecision.scenario ? comporFechamento(autoDecision.scenario, mapaDestinos, precos, fechamento.ajustes) : null),
+    [autoDecision.scenario, mapaDestinos, precos, fechamento.ajustes],
   );
   const scenarioBase = selectedScenarioBase ?? autoDecision.scenario;
 
   // Situação dos pedidos desta cotação (para não mexer em pedido já enviado)
-  const { data: pedidosStatus = [] } = useQuery({
+  const { data: pedidosStatus = [], isPending: carregandoPedidos, isFetching: atualizandoPedidos } = useQuery({
     queryKey: ["pedidos", "status-fechamento", cotacaoAtiva?.id],
     enabled: !!cotacaoAtiva?.id,
     queryFn: async () => {
@@ -291,7 +306,7 @@ const AnalisePage = () => {
     if (!cotacaoAtiva?.id || !user?.id) return;
     // Os pedidos são criados já com os itens remanejados; a seleção guarda o
     // cenário original para o "Desfazer" continuar funcionando.
-    const scenario = aplicarRemanejos(base, mapaDestinos, precos);
+    const scenario = comporFechamento(base, mapaDestinos, precos, fechamento.ajustes);
 
     const abaixo = scenario.fornecedores.filter(s => !s.minimoOk);
     if (abaixo.length > 0) {
@@ -317,12 +332,12 @@ const AnalisePage = () => {
           const patch: Record<string, any> = { total: sf.total, status: "rascunho" };
           await supabase.from("pedidos").update(patch).eq("id", existing.id);
         } else {
-          await supabase.from("pedidos").insert({ cotacao_id: cotacaoAtiva.id, fornecedor_id: fId, total: sf.total, created_by: user.id, loja_id: lojaAtiva?.id || null, status: "rascunho" as any });
+          const { error } = await supabase.from("pedidos").insert({ cotacao_id: cotacaoAtiva.id, fornecedor_id: fId, total: sf.total, created_by: user.id, loja_id: lojaAtiva?.id || null, status: "rascunho" as any });
+        if (error) throw error;
         }
       }
       queryClient.invalidateQueries({ queryKey: ["pedidos"] });
-      setSelectedScenario(scenarios?.find(s => s.id === base.id) ?? base);
-      setAppliedScenarioId(scenario.id);
+      definirFechamento({ ...fechamento, estrategiaId: base.id, aplicada: true });
       
       // Show celebration screen
       const econVsMedia = Math.max(0, avgTotal - scenario.totalGeral);
@@ -344,8 +359,8 @@ const AnalisePage = () => {
 
   // Helper: get items for a supplier from selected scenario or default orders
   const getSupplierItems = (fId: string): OrderItem[] => {
-    if (selectedScenario) {
-      const sf = selectedScenario.fornecedores.find(s => s.fornecedorId === fId);
+    if (scenarioAtivo) {
+      const sf = scenarioAtivo.fornecedores.find(s => s.fornecedorId === fId);
       return sf?.items || [];
     }
     return orders[fId] || [];
@@ -436,8 +451,8 @@ const AnalisePage = () => {
 
   // ---- Active orders (from scenario or default) ----
   const activeOrders = useMemo(() => {
-    if (selectedScenario) {
-      return selectedScenario.fornecedores.map(sf => ({
+    if (scenarioAtivo) {
+      return scenarioAtivo.fornecedores.map(sf => ({
         fornecedor: fornecedores.find(f => f.id === sf.fornecedorId) || { id: sf.fornecedorId, nome: sf.fornecedorNome } as Fornecedor,
         items: sf.items as OrderItem[],
         total: sf.total,
@@ -449,7 +464,7 @@ const AnalisePage = () => {
       const total = items.reduce((s, it) => s + it.total, 0);
       return { fornecedor: f, items, total, minimoOk: !f.pedido_minimo || f.pedido_minimo <= 0 || total >= f.pedido_minimo };
     });
-  }, [selectedScenario, orders, fornecedores]);
+  }, [scenarioAtivo, orders, fornecedores]);
 
   const fornecedoresComPedido = activeOrders.filter(o => o.items.length > 0);
   const totalGeral = fornecedoresComPedido.reduce((s, o) => s + o.total, 0);
@@ -468,7 +483,6 @@ const AnalisePage = () => {
       }
       queryClient.invalidateQueries({ queryKey: ["cotacao-produtos"] });
       queryClient.invalidateQueries({ queryKey: ["precos"] });
-      setScenarios(null);
       setGapResolutions(prev => ({ ...prev, [gap.fornecedorId]: "done" }));
       toast.success(`✅ Quantidades ajustadas! ${gap.fornecedorNome} agora atinge o pedido mínimo.`);
     } catch (e: any) {
@@ -493,7 +507,7 @@ const AnalisePage = () => {
 
   // Mantém os pedidos em rascunho iguais ao fechamento depois de uma troca.
   // Pedido já enviado nunca é alterado aqui: só muda quando for reenviado.
-  const sincronizarRascunhos = async (novo: Scenario, fornecedorIds: string[]) => {
+  const sincronizarRascunhos = async (novo: Scenario, fornecedorIds: string[], exigirRascunho = false) => {
     if (!cotacaoAtiva?.id || !user?.id) return;
     const { data: existentes, error } = await supabase.from("pedidos").select("id, fornecedor_id, status").eq("cotacao_id", cotacaoAtiva.id);
     if (error) throw error;
@@ -502,15 +516,20 @@ const AnalisePage = () => {
       const sf = novo.fornecedores.find(s => s.fornecedorId === fId);
       const ex = existentes.find((p: any) => p.fornecedor_id === fId);
       if (ex) {
-        if (ex.status && ex.status !== "rascunho") continue;
+        if (ex.status && ex.status !== "rascunho") {
+          if (exigirRascunho) throw new Error("O pedido já foi enviado. Atualize a tela antes de ajustar.");
+          continue;
+        }
         if (sf) {
-          await supabase.from("pedidos").update({ total: sf.total }).eq("id", ex.id);
+          const { error } = await supabase.from("pedidos").update({ total: sf.total }).eq("id", ex.id).eq("status", "rascunho" as any);
+          if (error) throw error;
         } else {
-          const { error: delErr } = await supabase.from("pedidos").delete().eq("id", ex.id);
-          if (delErr) await supabase.from("pedidos").update({ total: 0 }).eq("id", ex.id);
+          const { error } = await supabase.from("pedidos").delete().eq("id", ex.id).eq("status", "rascunho" as any);
+          if (error) throw error;
         }
       } else if (sf) {
-        await supabase.from("pedidos").insert({ cotacao_id: cotacaoAtiva.id, fornecedor_id: fId, total: sf.total, created_by: user.id, loja_id: lojaAtiva?.id || null, status: "rascunho" as any });
+        const { error } = await supabase.from("pedidos").insert({ cotacao_id: cotacaoAtiva.id, fornecedor_id: fId, total: sf.total, created_by: user.id, loja_id: lojaAtiva?.id || null, status: "rascunho" as any });
+        if (error) throw error;
       }
     }
     queryClient.invalidateQueries({ queryKey: ["pedidos"] });
@@ -518,8 +537,8 @@ const AnalisePage = () => {
 
   const gravarRemanejos = async (novos: Remanejos, afetados: string[]) => {
     if (!scenarioBase) return;
+    await sincronizarRascunhos(comporFechamento(scenarioBase, destinosDosRemanejos(novos), precos, fechamento.ajustes), afetados);
     definirRemanejos(novos);
-    await sincronizarRascunhos(aplicarRemanejos(scenarioBase, destinosDosRemanejos(novos), precos), afetados);
   };
 
   const confirmarRemanejo = async () => {
@@ -545,6 +564,7 @@ const AnalisePage = () => {
   };
 
   const desfazerRemanejo = async (origemId: string) => {
+    if (fornecedoresComPedidoEnviado.has(origemId) || Object.values(remanejos).some(r => r.origem === origemId && fornecedoresComPedidoEnviado.has(r.destino))) return;
     setSalvandoRemanejo(true);
     try {
       const afetados = [origemId, ...Object.values(remanejos).filter(r => r.origem === origemId).map(r => r.destino)];
@@ -595,6 +615,70 @@ const AnalisePage = () => {
     }
     setGapResolutions(prev => ({ ...prev, [gap.fornecedorId]: "remanejar" }));
     toast.success(`📁 ${novos.length} ite${novos.length === 1 ? "m salvo" : "ns salvos"} para a próxima cotação.`);
+  };
+
+  const alteracaoBloqueada = salvandoQuantidade || salvandoRemanejo || applyingScenario || !!applyingGap || carregandoPedidos || atualizandoPedidos;
+  const destinoRetirada = retirarItem && scenarioAtivo
+    ? sugerirDestinoItem(scenarioAtivo, retirarItem, precos, fornecedoresComPedidoEnviado) : null;
+
+  const guardarAjustes = async (ajustes: AjustesPedidos, afetados: string[]) => {
+    if (!scenarioBase) throw new Error("Escolha uma estratégia antes de ajustar o pedido.");
+    const novo = comporFechamento(scenarioBase, mapaDestinos, precos, ajustes);
+    await sincronizarRascunhos(novo, afetados, true);
+    definirFechamento({ ...fechamento, estrategiaId: scenarioBase.id, ajustes });
+    setGapResolutions({});
+  };
+
+  const mudarQuantidade = async (item: ScenarioItem, quantidade: number) => {
+    if (alteracaoBloqueada || fornecedoresComPedidoEnviado.has(item.fornecedorId)) return;
+    if (quantidade <= 0) { setRetirarItem(item); return; }
+    setSalvandoQuantidade(true);
+    try {
+      await guardarAjustes(alterarAjuste(fechamento.ajustes, item, { quantidade }, fornecedoresComPedidoEnviado), [item.fornecedorId]);
+    } catch (e: any) { toast.error(e.message || "Não foi possível ajustar a quantidade."); }
+    finally { setSalvandoQuantidade(false); }
+  };
+
+  const excluirItem = async () => {
+    if (!retirarItem || alteracaoBloqueada) return;
+    setSalvandoQuantidade(true);
+    try {
+      await guardarAjustes(alterarAjuste(fechamento.ajustes, retirarItem, { excluido: true }, fornecedoresComPedidoEnviado), [retirarItem.fornecedorId]);
+      setRetirarItem(null);
+      toast.success("Item retirado da compra desta cotação.");
+    } catch (e: any) { toast.error(e.message || "Não foi possível retirar o item."); }
+    finally { setSalvandoQuantidade(false); }
+  };
+
+  const moverItemRetirado = async () => {
+    if (!retirarItem || !destinoRetirada || !scenarioBase || alteracaoBloqueada) return;
+    setSalvandoQuantidade(true);
+    try {
+      if (fornecedoresComPedidoEnviado.has(retirarItem.fornecedorId) || fornecedoresComPedidoEnviado.has(destinoRetirada.destinoId)) throw new Error("Este pedido já foi enviado.");
+      const novos = { ...remanejos, [retirarItem.cpId]: {
+        origem: remanejos[retirarItem.cpId]?.origem ?? retirarItem.fornecedorId, destino: destinoRetirada.destinoId,
+      } };
+      const ajustes = alterarAjuste(fechamento.ajustes, retirarItem, { quantidade: retirarItem.quantidade }, fornecedoresComPedidoEnviado);
+      await sincronizarRascunhos(comporFechamento(scenarioBase, destinosDosRemanejos(novos), precos, ajustes), [retirarItem.fornecedorId, destinoRetirada.destinoId], true);
+      definirFechamento({ ...fechamento, estrategiaId: scenarioBase.id, ajustes });
+      definirRemanejos(novos);
+      setGapResolutions({});
+      setRetirarItem(null);
+      toast.success(`Item passado para ${destinoRetirada.destinoNome}.`);
+    } catch (e: any) { toast.error(e.message || "Não foi possível passar o item."); }
+    finally { setSalvandoQuantidade(false); }
+  };
+
+  const itensAntesDosAjustes = scenarioBase ? aplicarRemanejos(scenarioBase, mapaDestinos, precos).fornecedores.flatMap(f => f.items) : [];
+  const ajustesVisiveis = itensAntesDosAjustes.filter(i => fechamento.ajustes[i.cpId]);
+  const desfazerAjuste = async (item: ScenarioItem) => {
+    if (alteracaoBloqueada) return;
+    setSalvandoQuantidade(true);
+    try {
+      await guardarAjustes(alterarAjuste(fechamento.ajustes, item, null, fornecedoresComPedidoEnviado), [item.fornecedorId]);
+      toast.success("Ajuste de quantidade desfeito.");
+    } catch (e: any) { toast.error(e.message || "Não foi possível desfazer."); }
+    finally { setSalvandoQuantidade(false); }
   };
 
   const runAiDistribution = async () => {
@@ -930,7 +1014,6 @@ const AnalisePage = () => {
                   className="w-full text-left p-4 transition-colors hover:bg-muted/30"
                   onClick={() => {
                     setSelectedScenario(scenario);
-                    setAppliedScenarioId(null);
                     if (mode === "auto") {
                       setMode("manual");
                     }
@@ -1059,7 +1142,7 @@ const AnalisePage = () => {
                   <span className="font-semibold text-foreground">{g.origemNome}</span>: {g.itens} ite{g.itens === 1 ? "m passado" : "ns passados"} para{" "}
                   <span className="font-semibold text-foreground">{[...g.destinos].join(", ")}</span>
                 </p>
-                <Button variant="outline" size="sm" className="h-9 shrink-0" disabled={salvandoRemanejo} onClick={() => desfazerRemanejo(g.origemId)}>
+                <Button variant="outline" size="sm" className="h-9 shrink-0" disabled={alteracaoBloqueada || fornecedoresComPedidoEnviado.has(g.origemId) || Object.values(remanejos).some(r => r.origem === g.origemId && fornecedoresComPedidoEnviado.has(r.destino))} onClick={() => desfazerRemanejo(g.origemId)}>
                   Desfazer
                 </Button>
               </div>
@@ -1215,6 +1298,16 @@ const AnalisePage = () => {
           </div>
         )}
 
+        {ajustesVisiveis.length > 0 && <section className="space-y-2" aria-label="Ajustes de quantidade">
+          <h3 className="text-sm font-semibold">Ajustes de quantidade</h3>
+          {ajustesVisiveis.map(item => <div key={item.cpId} className="flex items-center justify-between gap-3 border-b py-2">
+            <p className="text-xs min-w-0 break-words">{item.produto}<span className="block text-muted-foreground">
+              {fechamento.ajustes[item.cpId]?.excluido ? "Retirado desta compra" : `${quantidadePedido(item)} → ${quantidadePedido({ ...item, quantidade: fechamento.ajustes[item.cpId]?.quantidade ?? item.quantidade })}`}
+            </span></p>
+            <Button variant="outline" size="sm" disabled={alteracaoBloqueada || fornecedoresComPedidoEnviado.has(item.fornecedorId)} onClick={() => desfazerAjuste(item)}>Desfazer</Button>
+          </div>)}
+        </section>}
+
         {/* 8. PEDIDOS — accordion */}
         {fornecedoresComPedido.length > 0 && (
           <Collapsible open={ordersOpen} onOpenChange={setOrdersOpen}>
@@ -1237,7 +1330,7 @@ const AnalisePage = () => {
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-sm font-extrabold font-mono text-foreground">{formatBRL(total)}</span>
-                      <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => sendWhatsApp(f)}>
+                      <Button size="sm" variant="ghost" className="h-8 w-8 p-0" disabled={alteracaoBloqueada} onClick={() => sendWhatsApp(f)}>
                         <Smartphone className="h-4 w-4 text-green-600" />
                       </Button>
                     </div>
@@ -1251,8 +1344,9 @@ const AnalisePage = () => {
                       </span>
                     </div>
                   )}
-                  <div className="border-t">
-                    <table className="w-full text-sm">
+                  {fornecedoresComPedidoEnviado.has(f.id) && <p className="px-4 pb-2 text-xs text-muted-foreground">Pedido já enviado · quantidade bloqueada</p>}
+                  <div className="border-t overflow-x-auto">
+                    <table className="w-full text-sm min-w-[340px]">
                       <thead><tr className="bg-muted/50">
                         <th className="px-3 py-1.5 text-left text-[10px] font-bold uppercase text-muted-foreground">Produto</th>
                         <th className="px-3 py-1.5 text-center text-[10px] font-bold uppercase text-muted-foreground">Qt</th>
@@ -1261,17 +1355,14 @@ const AnalisePage = () => {
                       </tr></thead>
                       <tbody>
                         {items.map((it, i) => (
-                          <tr key={i} className={i % 2 === 0 ? "bg-muted/20" : ""}>
-                            <td className="px-3 py-1.5 text-xs font-medium">{it.produto}</td>
-                            <td className="px-3 py-1.5 text-center text-xs">
-                              {(it as any).quantidadeOriginal ? (
-                                <span className="text-green-600 dark:text-green-400 font-bold" title={`Original: ${(it as any).quantidadeOriginal} → Ajustado: ${it.quantidade}`}>
-                                  {it.quantidade}
-                                  <span className="text-[9px] ml-0.5 bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400 px-1 rounded">
-                                    +{it.quantidade - (it as any).quantidadeOriginal}
-                                  </span>
-                                </span>
-                              ) : it.quantidade}
+                          <tr key={it.cpId} className={i % 2 === 0 ? "bg-muted/20" : ""}>
+                            <td className="px-2 py-2 text-xs font-medium min-w-[85px] break-words">{it.produto}
+                              <span className="block mt-1 text-[10px] text-muted-foreground">{embalagemPedido(it)}</span>
+                            </td>
+                            <td className="px-1 py-2 text-center">
+                              <QuantidadePedidoControl item={it as ScenarioItem}
+                                disabled={alteracaoBloqueada || fornecedoresComPedidoEnviado.has(f.id)}
+                                onChange={q => mudarQuantidade(it as ScenarioItem, q)} />
                             </td>
                             <td className="px-3 py-1.5 text-right text-xs font-mono">R${formatNumber(it.preco)}</td>
                             <td className="px-3 py-1.5 text-right text-xs font-mono font-bold">{formatBRL(it.total)}</td>
@@ -1281,7 +1372,7 @@ const AnalisePage = () => {
                     </table>
                     <div className="px-4 py-2 border-t flex items-center gap-2 justify-end">
                       <Button size="sm" variant="outline" className="text-xs" onClick={() => openReceipt(f)}><FileText className="h-3 w-3 mr-1" /> Conferência</Button>
-                      <Button size="sm" variant="outline" className="text-xs" onClick={() => sendWhatsAppAi(f)} disabled={whatsappAiLoading === f.id}>
+                      <Button size="sm" variant="outline" className="text-xs" onClick={() => sendWhatsAppAi(f)} disabled={alteracaoBloqueada || whatsappAiLoading === f.id}>
                         {whatsappAiLoading === f.id ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <MessageSquare className="h-3 w-3 mr-1" />} 🤖 IA
                       </Button>
                     </div>
@@ -1302,6 +1393,7 @@ const AnalisePage = () => {
         <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+64px)] left-0 right-0 p-4 bg-background/80 backdrop-blur-md border-t z-50">
           <Button
             onClick={() => setSendQueueOpen(true)}
+            disabled={alteracaoBloqueada}
             size="lg"
             className="w-full h-12 bg-green-600 hover:bg-green-700 text-white text-base font-bold"
           >
@@ -1377,8 +1469,8 @@ const AnalisePage = () => {
                 <tbody>{receiptItems.map((it, i) => (
                   <tr key={i} className="border-b border-dashed">
                     <td className="py-2"><div className="w-4 h-4 border-2 border-foreground/40 rounded-sm" /></td>
-                    <td className="py-2 font-medium text-xs">{it.produto}</td>
-                    <td className="py-2 text-center text-xs font-bold">{it.quantidade}</td>
+                    <td className="py-2 font-medium text-xs">{it.produto}<span className="block text-muted-foreground">{embalagemPedido(it)}</span></td>
+                    <td className="py-2 text-center text-xs font-bold">{quantidadePedido(it)}</td>
                     <td className="py-2 text-right text-xs font-mono">R${formatNumber(it.preco)}</td>
                     <td className="py-2 text-right text-xs font-mono font-bold">{formatBRL(it.total)}</td>
                   </tr>
@@ -1448,6 +1540,8 @@ const AnalisePage = () => {
         </DialogContent>
       </Dialog>
 
+      <RetirarItemPedidoDialog item={retirarItem} destino={destinoRetirada} salvando={salvandoQuantidade}
+        onClose={() => setRetirarItem(null)} onExcluir={excluirItem} onMover={moverItemRetirado} />
       <NegociacaoModal
         open={negociacaoOpen}
         onOpenChange={setNegociacaoOpen}
