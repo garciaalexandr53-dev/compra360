@@ -828,3 +828,148 @@ export function generateScenarios(
 
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Remanejo manual: passar itens de um fornecedor abaixo do mínimo para o
+// próximo menor preço entre os fornecedores que já têm pedido no fechamento.
+// ---------------------------------------------------------------------------
+
+type PrecoLinha = { cotacao_produto_id: string; fornecedor_id: string; preco: number | null };
+
+/** Mapa cpId -> fornecedor que passa a fornecer o item. */
+export type MapaRemanejos = Record<string, string>;
+
+export interface MovimentoRemanejo {
+  cpId: string;
+  produto: string;
+  embalagem: string;
+  quantidade: number;
+  precoAtual: number;
+  destinoId: string;
+  destinoNome: string;
+  precoNovo: number;
+  /** Diferença total do item (pode ser negativa se o destino for mais barato). */
+  custoExtra: number;
+}
+
+export interface DestinoRemanejo {
+  fornecedorId: string;
+  fornecedorNome: string;
+  totalAntes: number;
+  totalDepois: number;
+  pedidoMinimo: number;
+  /** Mesmo recebendo os itens, continua abaixo do pedido mínimo. */
+  abaixoMinimo: boolean;
+}
+
+export interface SugestaoRemanejo {
+  movimentos: MovimentoRemanejo[];
+  semAlternativa: { cpId: string; produto: string }[];
+  destinos: DestinoRemanejo[];
+  custoExtraTotal: number;
+}
+
+function precoDe(precos: PrecoLinha[], cpId: string, fornecedorId: string): number | null {
+  const p = precos.find((x) => x.cotacao_produto_id === cpId && x.fornecedor_id === fornecedorId);
+  const v = p && p.preco !== null ? Number(p.preco) : 0;
+  return v > 0 ? v : null;
+}
+
+/**
+ * Para cada item do fornecedor, sugere o próximo menor preço entre os
+ * fornecedores que já têm pedido no cenário. Quem já atingiu o mínimo tem
+ * preferência; itens sem outro preço ficam em `semAlternativa`.
+ */
+export function sugerirRemanejo(scenario: Scenario, fornecedorId: string, precos: PrecoLinha[]): SugestaoRemanejo {
+  const origem = scenario.fornecedores.find((s) => s.fornecedorId === fornecedorId);
+  const vazio: SugestaoRemanejo = { movimentos: [], semAlternativa: [], destinos: [], custoExtraTotal: 0 };
+  if (!origem) return vazio;
+
+  const candidatos = scenario.fornecedores.filter((s) => s.fornecedorId !== fornecedorId && s.items.length > 0);
+  const movimentos: MovimentoRemanejo[] = [];
+  const semAlternativa: SugestaoRemanejo["semAlternativa"] = [];
+
+  for (const item of origem.items) {
+    const opcoes = candidatos
+      .map((c) => ({ c, preco: precoDe(precos, item.cpId, c.fornecedorId) }))
+      .filter((o): o is { c: ScenarioSupplier; preco: number } => o.preco !== null)
+      .sort((a, b) => (Number(b.c.minimoOk) - Number(a.c.minimoOk)) || (a.preco - b.preco));
+    const melhor = opcoes[0];
+    if (!melhor) { semAlternativa.push({ cpId: item.cpId, produto: item.produto }); continue; }
+    movimentos.push({
+      cpId: item.cpId,
+      produto: item.produto,
+      embalagem: item.embalagem,
+      quantidade: item.quantidade,
+      precoAtual: item.preco,
+      destinoId: melhor.c.fornecedorId,
+      destinoNome: melhor.c.fornecedorNome,
+      precoNovo: melhor.preco,
+      custoExtra: (melhor.preco - item.preco) * item.quantidade * item.fator,
+    });
+  }
+
+  const destinos: DestinoRemanejo[] = [];
+  for (const c of candidatos) {
+    const recebidos = movimentos.filter((m) => m.destinoId === c.fornecedorId);
+    if (!recebidos.length) continue;
+    const acrescimo = recebidos.reduce((s, m) => {
+      const it = origem.items.find((i) => i.cpId === m.cpId)!;
+      return s + m.precoNovo * it.quantidade * it.fator;
+    }, 0);
+    const totalDepois = c.total + acrescimo;
+    destinos.push({
+      fornecedorId: c.fornecedorId,
+      fornecedorNome: c.fornecedorNome,
+      totalAntes: c.total,
+      totalDepois,
+      pedidoMinimo: c.pedidoMinimo,
+      abaixoMinimo: c.pedidoMinimo > 0 && totalDepois < c.pedidoMinimo,
+    });
+  }
+
+  return { movimentos, semAlternativa, destinos, custoExtraTotal: movimentos.reduce((s, m) => s + m.custoExtra, 0) };
+}
+
+/**
+ * Aplica os remanejos sobre um cenário e devolve outro com itens, totais e
+ * mínimos recalculados. Só muda quem fornece o item — a quantidade é mantida.
+ * Um remanejo é ignorado se o destino não faz parte do cenário ou não tem
+ * preço para o item.
+ */
+export function aplicarRemanejos(scenario: Scenario, remanejos: MapaRemanejos, precos: PrecoLinha[]): Scenario {
+  if (!Object.keys(remanejos).length) return scenario;
+  const noCenario = new Set(scenario.fornecedores.map((s) => s.fornecedorId));
+  const itensPor: Record<string, ScenarioItem[]> = {};
+  for (const s of scenario.fornecedores) itensPor[s.fornecedorId] = [];
+  let mudou = false;
+
+  for (const s of scenario.fornecedores) {
+    for (const item of s.items) {
+      const destino = remanejos[item.cpId];
+      const preco = destino && destino !== s.fornecedorId && noCenario.has(destino) ? precoDe(precos, item.cpId, destino) : null;
+      if (!destino || preco === null) { itensPor[s.fornecedorId].push(item); continue; }
+      mudou = true;
+      itensPor[destino].push({ ...item, fornecedorId: destino, preco, total: preco * item.quantidade * item.fator });
+    }
+  }
+  if (!mudou) return scenario;
+
+  const fornecedores: ScenarioSupplier[] = scenario.fornecedores
+    .map((s) => {
+      const items = itensPor[s.fornecedorId];
+      const total = items.reduce((t, i) => t + i.total, 0);
+      return { ...s, items, total, minimoOk: s.pedidoMinimo <= 0 || total >= s.pedidoMinimo };
+    })
+    .filter((s) => s.items.length > 0)
+    .sort((a, b) => b.total - a.total);
+  const totalGeral = fornecedores.reduce((t, s) => t + s.total, 0);
+
+  return {
+    ...scenario,
+    fornecedores,
+    totalGeral,
+    diffVsBaseline: scenario.diffVsBaseline + (totalGeral - scenario.totalGeral),
+    numFornecedores: fornecedores.length,
+  };
+}

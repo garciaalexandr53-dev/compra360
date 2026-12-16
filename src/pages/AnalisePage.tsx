@@ -16,7 +16,10 @@ import ReactMarkdown from "react-markdown";
 import NegociacaoModal from "@/components/analise/NegociacaoModal";
 import CelebracaoScreen from "@/components/analise/CelebracaoScreen";
 import SendOrdersModal from "@/components/dashboard/SendOrdersModal";
-import { generateScenarios, analyzeGaps, type Scenario, type GapAnalysis } from "@/lib/scenarios";
+import { generateScenarios, analyzeGaps, aplicarRemanejos, sugerirRemanejo, type Scenario, type GapAnalysis } from "@/lib/scenarios";
+import { destinosDosRemanejos, semRemanejosDaOrigem, type Remanejos } from "@/lib/remanejos";
+import { useRemanejos } from "@/hooks/useRemanejos";
+import RemanejarDialog from "@/components/analise/RemanejarDialog";
 import { useFeatureCheck } from "@/components/FeatureGate";
 import PlanosModal from "@/components/PlanosModal";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -43,7 +46,7 @@ const AnalisePage = () => {
   const queryClient = useQueryClient();
   const { checkPlan, showPlanos, setShowPlanos } = useFeatureCheck();
   const [scenarios, setScenarios] = useState<Scenario[] | null>(null);
-  const [selectedScenario, setSelectedScenario] = useState<Scenario | null>(null);
+  const [selectedScenarioBase, setSelectedScenario] = useState<Scenario | null>(null);
   const [appliedScenarioId, setAppliedScenarioId] = useState<string | null>(null);
   const [applyingScenario, setApplyingScenario] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
@@ -62,6 +65,8 @@ const AnalisePage = () => {
   const [aiAnalysisOpen, setAiAnalysisOpen] = useState(false);
   const [gapResolutions, setGapResolutions] = useState<Record<string, string>>({});
   const [applyingGap, setApplyingGap] = useState<string | null>(null);
+  const [remanejarGap, setRemanejarGap] = useState<GapAnalysis | null>(null);
+  const [salvandoRemanejo, setSalvandoRemanejo] = useState(false);
 
   // Celebration screen
   const [showCelebracao, setShowCelebracao] = useState(false);
@@ -246,16 +251,47 @@ const AnalisePage = () => {
     return { scenario: chosen, warning, label: chosen.nome };
   }, [scenarioEconomia, scenarioMelhorPreco, scenarioConsolidado]);
 
+  // ---- Remanejos (itens passados para o 2º colocado), por cotação ----
+  const { remanejos, definir: definirRemanejos } = useRemanejos(cotacaoAtiva?.id);
+  const mapaDestinos = useMemo(() => destinosDosRemanejos(remanejos), [remanejos]);
+  const selectedScenario = useMemo(
+    () => (selectedScenarioBase ? aplicarRemanejos(selectedScenarioBase, mapaDestinos, precos) : null),
+    [selectedScenarioBase, mapaDestinos, precos],
+  );
+  const autoScenario = useMemo(
+    () => (autoDecision.scenario ? aplicarRemanejos(autoDecision.scenario, mapaDestinos, precos) : null),
+    [autoDecision.scenario, mapaDestinos, precos],
+  );
+  const scenarioBase = selectedScenarioBase ?? autoDecision.scenario;
+
+  // Situação dos pedidos desta cotação (para não mexer em pedido já enviado)
+  const { data: pedidosStatus = [] } = useQuery({
+    queryKey: ["pedidos", "status-fechamento", cotacaoAtiva?.id],
+    enabled: !!cotacaoAtiva?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("pedidos").select("id, fornecedor_id, status").eq("cotacao_id", cotacaoAtiva!.id);
+      if (error) throw error;
+      return data || [];
+    },
+  });
+  const fornecedoresComPedidoEnviado = useMemo(
+    () => new Set(pedidosStatus.filter((p: any) => p.status && p.status !== "rascunho").map((p: any) => p.fornecedor_id as string)),
+    [pedidosStatus],
+  );
+
   // ---- Gap analysis ----
-  const scenarioAtivo = selectedScenario ?? autoDecision.scenario;
+  const scenarioAtivo = selectedScenario ?? autoScenario;
   const gapAnalyses = useMemo(() => {
     if (!scenarioAtivo) return [];
     return analyzeGaps(scenarioAtivo, cotacaoProdutos, precos, fornecedores);
   }, [scenarioAtivo, cotacaoProdutos, precos, fornecedores]);
 
   // ---- Apply selected scenario (create pedidos) ----
-  const applyScenario = async (scenario: Scenario) => {
+  const applyScenario = async (base: Scenario) => {
     if (!cotacaoAtiva?.id || !user?.id) return;
+    // Os pedidos são criados já com os itens remanejados; a seleção guarda o
+    // cenário original para o "Desfazer" continuar funcionando.
+    const scenario = aplicarRemanejos(base, mapaDestinos, precos);
 
     const abaixo = scenario.fornecedores.filter(s => !s.minimoOk);
     if (abaixo.length > 0) {
@@ -285,7 +321,7 @@ const AnalisePage = () => {
         }
       }
       queryClient.invalidateQueries({ queryKey: ["pedidos"] });
-      setSelectedScenario(scenario);
+      setSelectedScenario(scenarios?.find(s => s.id === base.id) ?? base);
       setAppliedScenarioId(scenario.id);
       
       // Show celebration screen
@@ -449,7 +485,95 @@ const AnalisePage = () => {
     setGapResolutions(prev => ({ ...prev, [gap.fornecedorId]: "negociar" }));
   };
 
-  const openRemanejar = (gap: GapAnalysis) => {
+  // ---- Remanejar para o 2º colocado ----
+  const sugestaoRemanejo = useMemo(
+    () => (remanejarGap && scenarioAtivo ? sugerirRemanejo(scenarioAtivo, remanejarGap.fornecedorId, precos) : null),
+    [remanejarGap, scenarioAtivo, precos],
+  );
+
+  // Mantém os pedidos em rascunho iguais ao fechamento depois de uma troca.
+  // Pedido já enviado nunca é alterado aqui: só muda quando for reenviado.
+  const sincronizarRascunhos = async (novo: Scenario, fornecedorIds: string[]) => {
+    if (!cotacaoAtiva?.id || !user?.id) return;
+    const { data: existentes, error } = await supabase.from("pedidos").select("id, fornecedor_id, status").eq("cotacao_id", cotacaoAtiva.id);
+    if (error) throw error;
+    if (!existentes?.length) return; // estratégia ainda não aplicada: nada a ajustar
+    for (const fId of new Set(fornecedorIds)) {
+      const sf = novo.fornecedores.find(s => s.fornecedorId === fId);
+      const ex = existentes.find((p: any) => p.fornecedor_id === fId);
+      if (ex) {
+        if (ex.status && ex.status !== "rascunho") continue;
+        if (sf) {
+          await supabase.from("pedidos").update({ total: sf.total }).eq("id", ex.id);
+        } else {
+          const { error: delErr } = await supabase.from("pedidos").delete().eq("id", ex.id);
+          if (delErr) await supabase.from("pedidos").update({ total: 0 }).eq("id", ex.id);
+        }
+      } else if (sf) {
+        await supabase.from("pedidos").insert({ cotacao_id: cotacaoAtiva.id, fornecedor_id: fId, total: sf.total, created_by: user.id, loja_id: lojaAtiva?.id || null, status: "rascunho" as any });
+      }
+    }
+    queryClient.invalidateQueries({ queryKey: ["pedidos"] });
+  };
+
+  const gravarRemanejos = async (novos: Remanejos, afetados: string[]) => {
+    if (!scenarioBase) return;
+    definirRemanejos(novos);
+    await sincronizarRascunhos(aplicarRemanejos(scenarioBase, destinosDosRemanejos(novos), precos), afetados);
+  };
+
+  const confirmarRemanejo = async () => {
+    const gap = remanejarGap;
+    if (!gap || !sugestaoRemanejo?.movimentos.length) return;
+    if (fornecedoresComPedidoEnviado.has(gap.fornecedorId)) return;
+    setSalvandoRemanejo(true);
+    try {
+      const novos: Remanejos = { ...remanejos };
+      for (const m of sugestaoRemanejo.movimentos) {
+        // Item que já tinha vindo de outro fornecedor mantém a origem inicial.
+        novos[m.cpId] = { origem: remanejos[m.cpId]?.origem ?? gap.fornecedorId, destino: m.destinoId };
+      }
+      await gravarRemanejos(novos, [gap.fornecedorId, ...sugestaoRemanejo.movimentos.map(m => m.destinoId)]);
+      const n = sugestaoRemanejo.movimentos.length;
+      const nomes = [...new Set(sugestaoRemanejo.movimentos.map(m => m.destinoNome))].join(", ");
+      toast.success(`${n} ite${n === 1 ? "m passado" : "ns passados"} para ${nomes}.`);
+      setRemanejarGap(null);
+    } catch (e: any) {
+      toast.error(e.message || "Não foi possível remanejar os itens");
+    }
+    setSalvandoRemanejo(false);
+  };
+
+  const desfazerRemanejo = async (origemId: string) => {
+    setSalvandoRemanejo(true);
+    try {
+      const afetados = [origemId, ...Object.values(remanejos).filter(r => r.origem === origemId).map(r => r.destino)];
+      await gravarRemanejos(semRemanejosDaOrigem(remanejos, origemId), afetados);
+      toast.success("Troca desfeita. Os itens voltaram para o fornecedor original.");
+    } catch (e: any) {
+      toast.error(e.message || "Não foi possível desfazer a troca");
+    }
+    setSalvandoRemanejo(false);
+  };
+
+  // Trocas em vigor, agrupadas pelo fornecedor de onde os itens saíram
+  const remanejosResumo = useMemo(() => {
+    if (!scenarioAtivo) return [];
+    const onde = new Map<string, string>();
+    scenarioAtivo.fornecedores.forEach(sf => sf.items.forEach(i => onde.set(i.cpId, sf.fornecedorId)));
+    const nomeDe = (id: string) => allFornecedores.find(f => f.id === id)?.nome || "?";
+    const grupos = new Map<string, { origemId: string; origemNome: string; itens: number; destinos: Set<string> }>();
+    for (const [cpId, r] of Object.entries(remanejos)) {
+      if (onde.get(cpId) !== r.destino) continue;
+      const g = grupos.get(r.origem) ?? { origemId: r.origem, origemNome: nomeDe(r.origem), itens: 0, destinos: new Set<string>() };
+      g.itens++;
+      g.destinos.add(nomeDe(r.destino));
+      grupos.set(r.origem, g);
+    }
+    return [...grupos.values()];
+  }, [remanejos, scenarioAtivo, allFornecedores]);
+
+  const adiarParaProxima = (gap: GapAnalysis) => {
     const backlog = JSON.parse(localStorage.getItem("compra360_backlog") || "[]");
     const scenarioForn = scenarioAtivo?.fornecedores.find(
       sf => sf.fornecedorId === gap.fornecedorId
@@ -741,7 +865,7 @@ const AnalisePage = () => {
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">💰 Total da compra</div>
               <div className="text-2xl font-extrabold font-mono text-foreground mt-0.5">
-                {formatBRL(selectedScenario ? selectedScenario.totalGeral : (autoDecision.scenario ? autoDecision.scenario.totalGeral : grandTotal))}
+                {formatBRL(selectedScenario ? selectedScenario.totalGeral : (autoScenario ? autoScenario.totalGeral : grandTotal))}
               </div>
             </div>
             <div className="text-right">
@@ -925,6 +1049,24 @@ const AnalisePage = () => {
           )}
         </div>
 
+        {/* ── ITENS REMANEJADOS ── */}
+        {remanejosResumo.length > 0 && (
+          <div className="space-y-2 bg-card border rounded-xl p-4 shadow-sm">
+            <h3 className="text-sm font-bold text-foreground">Itens remanejados</h3>
+            {remanejosResumo.map((g) => (
+              <div key={g.origemId} className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground min-w-0">
+                  <span className="font-semibold text-foreground">{g.origemNome}</span>: {g.itens} ite{g.itens === 1 ? "m passado" : "ns passados"} para{" "}
+                  <span className="font-semibold text-foreground">{[...g.destinos].join(", ")}</span>
+                </p>
+                <Button variant="outline" size="sm" className="h-9 shrink-0" disabled={salvandoRemanejo} onClick={() => desfazerRemanejo(g.origemId)}>
+                  Desfazer
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* ── PAINEL DE OPORTUNIDADES ── */}
         {gapAnalyses.length > 0 && (
           <div className="space-y-3 animate-fade-in bg-orange-50/80 dark:bg-orange-950/20 border border-orange-200 dark:border-orange-800 rounded-xl p-4 shadow-sm shadow-orange-200/50 dark:shadow-orange-900/30">
@@ -1041,7 +1183,7 @@ const AnalisePage = () => {
                       </button>
 
                       <button
-                        onClick={() => openRemanejar(gap)}
+                        onClick={() => setRemanejarGap(gap)}
                         disabled={!!applyingGap}
                         className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-lg text-[11px] font-semibold bg-muted text-muted-foreground transition-all ${!!applyingGap ? "opacity-40 cursor-not-allowed" : "hover:bg-muted/80"}`}
                       >
@@ -1311,6 +1453,17 @@ const AnalisePage = () => {
         onOpenChange={setNegociacaoOpen}
         cotacaoId={cotacaoAtiva?.id || null}
         fornecedores={fornecedores}
+      />
+      <RemanejarDialog
+        open={!!remanejarGap}
+        onOpenChange={(v) => { if (!v) setRemanejarGap(null); }}
+        fornecedorNome={remanejarGap?.fornecedorNome || ""}
+        sugestao={sugestaoRemanejo}
+        origemEnviada={!!remanejarGap && fornecedoresComPedidoEnviado.has(remanejarGap.fornecedorId)}
+        destinosEnviados={fornecedoresComPedidoEnviado}
+        salvando={salvandoRemanejo}
+        onConfirmar={confirmarRemanejo}
+        onAdiar={() => { if (remanejarGap) adiarParaProxima(remanejarGap); setRemanejarGap(null); }}
       />
       <PlanosModal open={showPlanos} onClose={() => setShowPlanos(false)} />
 
