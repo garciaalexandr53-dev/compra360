@@ -9,6 +9,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { buildWhatsAppUrl, prazoBloco, buildCotacaoMensagem } from "@/lib/format";
 import { useLojaAtiva } from "@/hooks/useLojaAtiva";
 import { useQueryClient } from "@tanstack/react-query";
+import { statusNaFila, type FilaEnvio, type StatusFila } from "@/lib/filaEnvio";
 
 type Fornecedor = Tables<"fornecedores">;
 
@@ -17,52 +18,26 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   fornecedores: Fornecedor[];
   prazoIso?: string | null;
+  /** Fila desta cotação (quem já recebeu o link), guardada por cotação. */
+  fila: FilaEnvio;
+  onMarcar: (fornecedorId: string, status: StatusFila) => void;
+  onConclude?: () => void;
+  /** Reenvio: todos voltam a aparecer para envio, sem apagar o registro de quem já recebeu. */
+  resetOnOpen?: boolean;
 }
 
-type Status = "pending" | "sent" | "skipped";
-
-const STORAGE_KEY = "send-queue-state";
-
-const SendQueueModal = ({ open, onOpenChange, fornecedores, onConclude, prazoIso, resetOnOpen }: Props & { onConclude?: () => void; resetOnOpen?: boolean }) => {
+const SendQueueModal = ({ open, onOpenChange, fornecedores, onConclude, prazoIso, resetOnOpen, fila, onMarcar }: Props) => {
   const { lojaAtiva } = useLojaAtiva();
   const qc = useQueryClient();
   // Garante prazo atualizado ao abrir a fila (evita cache antigo sem horário)
   useEffect(() => { if (open) qc.invalidateQueries({ queryKey: ["cotacao-ativa"] }); }, [open, qc]);
-  // Reenvio: ao abrir em modo reenvio, todos voltam para "pendente"
-  useEffect(() => {
-    if (open && resetOnOpen) {
-      const next: Record<string, Status> = {};
-      fornecedores.forEach(f => { next[f.id] = "pending"; });
-      setStatuses(next);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, resetOnOpen]);
 
-  const [statuses, setStatuses] = useState<Record<string, Status>>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return {};
-  });
+  // Reenvio: controle só desta abertura; o registro real de envio não é apagado.
+  const [reenvio, setReenvio] = useState<FilaEnvio>({});
+  useEffect(() => { if (open && resetOnOpen) setReenvio({}); }, [open, resetOnOpen]);
 
-  // Initialize statuses when fornecedores change
-  useEffect(() => {
-    if (!fornecedores.length) return;
-    setStatuses(prev => {
-      const next = { ...prev };
-      let changed = false;
-      fornecedores.forEach(f => {
-        if (!next[f.id]) { next[f.id] = "pending"; changed = true; }
-      });
-      return changed ? next : prev;
-    });
-  }, [fornecedores]);
-
-  // Persist to localStorage
-  useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(statuses)); } catch {}
-  }, [statuses]);
+  const statusDe = (id: string): StatusFila =>
+    resetOnOpen ? (reenvio[id] ?? "pending") : statusNaFila(fila, id);
 
   const getLink = (f: Fornecedor) => {
     const publicOrigin = (import.meta.env.VITE_APP_PUBLIC_URL || "https://compra360app.com.br").replace(/\/$/, "");
@@ -75,23 +50,24 @@ const SendQueueModal = ({ open, onOpenChange, fornecedores, onConclude, prazoIso
     const prazo = await obterPrazoCotacao(prazoIso, lojaAtiva?.id);
     const msg = buildCotacaoMensagem({ fornecedorNome: f.nome, lojaNome: lojaAtiva?.nome, link, prazoIso: prazo });
     abrirLinkExterno(buildWhatsAppUrl(f.telefone, msg));
-    setStatuses(prev => ({ ...prev, [f.id]: "sent" }));
+    if (resetOnOpen) setReenvio(prev => ({ ...prev, [f.id]: "sent" }));
+    onMarcar(f.id, "sent");
   };
 
   const skip = (id: string) => {
-    setStatuses(prev => ({ ...prev, [id]: "skipped" }));
+    if (resetOnOpen) setReenvio(prev => ({ ...prev, [id]: "skipped" }));
+    else onMarcar(id, "skipped");
   };
 
-  const sentCount = Object.values(statuses).filter(s => s === "sent").length;
-  const skippedCount = Object.values(statuses).filter(s => s === "skipped").length;
-  const allDone = fornecedores.length > 0 && fornecedores.every(f => statuses[f.id] !== "pending");
+  // Conta apenas os fornecedores desta cotação
+  const sentCount = fornecedores.filter(f => statusDe(f.id) === "sent").length;
+  const skippedCount = fornecedores.filter(f => statusDe(f.id) === "skipped").length;
+  const allDone = fornecedores.length > 0 && fornecedores.every(f => statusDe(f.id) !== "pending");
 
   // Find next pending
-  const nextPending = fornecedores.find(f => statuses[f.id] === "pending");
+  const nextPending = fornecedores.find(f => statusDe(f.id) === "pending");
 
   const handleConclude = () => {
-    try { localStorage.removeItem(STORAGE_KEY); } catch {}
-    setStatuses({});
     onOpenChange(false);
     onConclude?.();
   };
@@ -116,7 +92,7 @@ const SendQueueModal = ({ open, onOpenChange, fornecedores, onConclude, prazoIso
           <ScrollArea className="max-h-[400px]">
             <div className="space-y-2 pr-2">
               {fornecedores.map(f => {
-                const status = statuses[f.id] || "pending";
+                const status = statusDe(f.id);
                 const isNext = f.id === nextPending?.id;
                 return (
                   <div key={f.id} className={`flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-3 p-3 rounded-lg border transition-all ${

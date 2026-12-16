@@ -26,6 +26,8 @@ import DashboardProgress from "@/components/dashboard/DashboardProgress";
 import DashboardHistorico from "@/components/dashboard/DashboardHistorico";
 
 import SendQueueModal from "@/components/dashboard/SendQueueModal";
+import { useFilaEnvio } from "@/hooks/useFilaEnvio";
+import { faltamReceberLink } from "@/lib/filaEnvio";
 import ConclusaoScreen from "@/components/dashboard/ConclusaoScreen";
 import ItensCarregadosBanner from "@/components/dashboard/ItensCarregadosBanner";
 import { filtrarItensSemPreco, buildCarryInserts, registrarCarry } from "@/lib/itensSemPreco";
@@ -333,6 +335,14 @@ const DashboardPage = () => {
   });
   const respostaCount = respondidosSet.size;
 
+  // Fila de envio do link, separada por cotação: mostra quem ainda não recebeu
+  const { fila: filaEnvio, marcar: marcarEnvio } = useFilaEnvio(cotacaoAtiva?.id);
+  const semLinkIds = useMemo(
+    () => faltamReceberLink(selectedFornecedores.map(f => f.id), filaEnvio, respondidosSet),
+    [selectedFornecedores, filaEnvio, respondidosSet]
+  );
+  const semLinkSet = useMemo(() => new Set(semLinkIds), [semLinkIds]);
+
   const { data: itensFaltantes = 0 } = useQuery({
     queryKey: ["itens-faltantes-count", lojaAtiva?.id],
     queryFn: async () => {
@@ -582,6 +592,7 @@ const DashboardPage = () => {
     const prazo = await obterPrazoCotacao((cotacaoAtiva as any)?.prazo_resposta, lojaAtiva?.id);
     const msg = buildCotacaoMensagem({ fornecedorNome: f.nome, lojaNome: lojaAtiva?.nome, link, prazoIso: prazo });
     abrirLinkExterno(buildWhatsAppUrl(f.telefone, msg));
+    marcarEnvio(f.id, "sent");
   };
 
   const runFornSuggestion = async () => {
@@ -748,6 +759,19 @@ const DashboardPage = () => {
           secundario: { label: "Ver cotação parcial", onClick: () => navigate("/cotacao?from=dashboard") },
         };
       }
+      // Envio parado no meio: respostas chegando não escondem quem ficou sem o link
+      if (semLinkIds.length > 0) {
+        const nomes = selectedFornecedores.filter((f) => semLinkSet.has(f.id)).map((f) => f.nome);
+        return {
+          tom: "atencao",
+          selo: "Envio incompleto",
+          titulo: `Falta${nomes.length === 1 ? "" : "m"} ${nomes.length} fornecedor(es) receber${nomes.length === 1 ? "" : "em"} o link`,
+          descricao: `Ainda não enviado para: ${nomes.slice(0, 4).join(", ")}${nomes.length > 4 ? ` e mais ${nomes.length - 4}` : ""}.`,
+          botao: "Continuar envio",
+          onClick: () => { setResendMode(false); setSendQueueOpen(true); },
+          secundario: { label: "Ver cotação parcial", onClick: () => navigate("/cotacao?from=dashboard") },
+        };
+      }
       return {
         tom: "neutro",
         selo: "Ao vivo",
@@ -784,7 +808,7 @@ const DashboardPage = () => {
       };
     }
     return null;
-  }, [state, itensFaltantes, itemCount, selectedSupplierCount, respostaCount, cotacaoRevisada, navigate, selectedFornecedores, respondidosSet, cotacaoAtiva, prazoRespostaIso, nowMs, allFornecedores.length, lastCotacao]);
+  }, [state, itensFaltantes, itemCount, selectedSupplierCount, respostaCount, cotacaoRevisada, navigate, selectedFornecedores, respondidosSet, cotacaoAtiva, prazoRespostaIso, nowMs, allFornecedores.length, lastCotacao, semLinkIds, semLinkSet]);
 
   // ── Action buttons shared across states 1 & 2 ──
 
@@ -1089,6 +1113,10 @@ const DashboardPage = () => {
                         <span className="text-xs font-bold text-destructive bg-destructive/10 px-2 py-0.5 rounded-full ml-auto mr-1">
                           Sem itens
                         </span>
+                      ) : !responded && semLinkSet.has(f.id) ? (
+                        <span className="text-xs font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full ml-auto mr-1 whitespace-nowrap">
+                          Link não enviado
+                        </span>
                       ) : (
                         <span className="text-xs text-muted-foreground truncate ml-auto mr-1">
                           {responded
@@ -1310,6 +1338,8 @@ const DashboardPage = () => {
         onOpenChange={(o) => { setSendQueueOpen(o); if (!o) setResendMode(false); }}
         resetOnOpen={resendMode}
         fornecedores={selectedFornecedores}
+        fila={filaEnvio}
+        onMarcar={marcarEnvio}
         prazoIso={(cotacaoAtiva as any)?.prazo_resposta ?? null}
         onConclude={() => {
           if (cotacaoAtiva?.id) {
