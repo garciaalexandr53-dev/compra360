@@ -1407,6 +1407,8 @@ const AnalisePage = () => {
           }
           queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
           queryClient.invalidateQueries({ queryKey: ["pedidos"] });
+          queryClient.invalidateQueries({ queryKey: ["last-cotacao"] });
+          queryClient.invalidateQueries({ queryKey: ["pedidos-enviados-cotacao"] });
         }
         navigate("/dashboard");
       }} />

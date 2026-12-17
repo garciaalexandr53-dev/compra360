@@ -215,7 +215,7 @@ export async function exportCotacaoToPdf(
         head: [[g.fornecedor, "", "", formatBRL(g.total)]],
         body: g.itens.map((it) => [
           it.nome,
-          `${it.qtd} × ${it.embalagem}`,
+          `${it.qtd} × ${it.embalagem}${it.fator > 1 ? ` c/${it.fator} (${it.qtd * it.fator} un)` : ""}`,
           it.precoUnit != null ? formatBRL(it.precoUnit) : "—",
           it.total != null ? formatBRL(it.total) : "—",
         ]),

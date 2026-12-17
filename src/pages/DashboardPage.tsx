@@ -4,6 +4,7 @@ import { abrirLinkExterno } from "@/lib/abrirLinkExterno";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchPrecosByCpIds } from "@/lib/supabaseHelpers";
+import { pedidoFoiEnviado, podeMostrarConclusao, calcularEconomiaEnviada } from "@/lib/conclusaoPedidos";
 import { downloadCotacaoPdfById } from "@/lib/cotacaoPdfById";
 import { useLojaAtiva } from "@/hooks/useLojaAtiva";
 import { useNavigate } from "react-router-dom";
@@ -361,13 +362,20 @@ const DashboardPage = () => {
   // Last finalized quote (for state 1)
   const { data: lastCotacao } = useQuery({
     queryKey: ["last-cotacao", lojaAtiva?.id],
+    enabled: lojaPronta(lojasLoading, lojas, lojaAtiva),
     queryFn: async () => {
-      let q = supabase.from("cotacoes").select("id, nome, finalizada_at, status").neq("status", "ativa").order("finalizada_at", { ascending: false }).limit(1);
+      let q = supabase.from("cotacoes").select("*").eq("status", "finalizada").order("finalizada_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).order("id").limit(1);
       if (lojaAtiva?.id) q = q.eq("loja_id", lojaAtiva.id);
-      const { data } = await q.maybeSingle();
+      else q = q.is("loja_id", null);
+      const { data, error } = await q.maybeSingle();
+      if (error) throw error;
       return data;
     },
   });
+
+  // A conclusão também precisa carregar após a Análise finalizar a cotação.
+  const cotacaoConclusao = cotacaoAtiva || lastCotacao;
+  const conclusaoId = cotacaoConclusao?.id;
 
   const reopenCotacao = async () => {
     if (!lastCotacao?.id) return;
@@ -393,82 +401,71 @@ const DashboardPage = () => {
 
   // Itens sem preço da cotação ativa (nenhum fornecedor respondeu preço > 0)
   const { data: itensSemPreco = [] } = useQuery({
-    queryKey: ["itens-sem-preco", cotacaoAtiva?.id],
-    enabled: !!cotacaoAtiva?.id,
+    queryKey: ["itens-sem-preco", cotacaoConclusao?.id],
+    enabled: !!cotacaoConclusao?.id,
     queryFn: async () => {
       const { data: cps } = await supabase
         .from("cotacao_produtos")
         .select("id, produto_id, catalogo_mestre_id, nome, ean, quantidade, tipo_embalagem, fator_embalagem")
-        .eq("cotacao_id", cotacaoAtiva!.id);
+        .eq("cotacao_id", cotacaoConclusao!.id);
       if (!cps?.length) return [];
       const precos = await fetchPrecosByCpIds<{ cotacao_produto_id: string; preco: number | null }>(cps.map((cp) => cp.id), "cotacao_produto_id, preco");
       return filtrarItensSemPreco(cps as any[], (precos || []) as any[]);
     },
   });
 
-  // Economy estimate for state 5
-  const { data: economyEstimate } = useQuery({
-    queryKey: ["economy-estimate", cotacaoAtiva?.id],
-    enabled: !!cotacaoAtiva?.id && respostaCount > 1,
-    queryFn: async () => {
-      const { data: cps } = await supabase.from("cotacao_produtos").select("id, quantidade, fator_embalagem").eq("cotacao_id", cotacaoAtiva!.id);
-      if (!cps?.length) return null;
-      const cpIds = cps.map(cp => cp.id);
-      const precos = await fetchPrecosByCpIds<{ cotacao_produto_id: string; preco: number | null }>(cpIds, "cotacao_produto_id, preco", (q) => q.not("preco", "is", null));
-      if (!precos?.length) return null;
-      
-      let totalMin = 0, totalMedia = 0;
-      for (const cp of cps) {
-        const cpPrecos = precos.filter(p => p.cotacao_produto_id === cp.id).map(p => Number(p.preco)).filter(v => v > 0);
-        if (cpPrecos.length < 2) continue;
-        // Mesma base das telas de Análise e Insights: quantidade × fator de embalagem.
-        const qty = (cp.quantidade || 1) * (cp.fator_embalagem || 1);
-        const media = cpPrecos.reduce((a, n) => a + n, 0) / cpPrecos.length;
-        totalMin += Math.min(...cpPrecos) * qty;
-        totalMedia += media * qty;
-      }
-      return totalMedia > totalMin ? totalMedia - totalMin : null;
-    },
-  });
-
   // Pedidos for conclusion screen
   const { data: pedidosEnviados = [] } = useQuery({
-    queryKey: ["pedidos-enviados-cotacao", cotacaoAtiva?.id],
-    enabled: !!cotacaoAtiva?.id && respostaCount >= selectedSupplierCount && selectedSupplierCount > 0,
+    queryKey: ["pedidos-enviados-cotacao", cotacaoConclusao?.id],
+    enabled: !!cotacaoConclusao?.id,
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("pedidos")
-        .select("fornecedor_id, total, status, enviado_at, fornecedores(nome)")
-        .eq("cotacao_id", cotacaoAtiva!.id);
+        .select("fornecedor_id, total, itens, status, enviado_at, fornecedores(nome)")
+        .eq("cotacao_id", cotacaoConclusao!.id);
+      if (error) throw error;
       return (data || []) as any[];
     },
   });
 
-  // Check if all pedidos are sent → show conclusion
-  const allPedidosSent = useMemo(() => {
-    if (!pedidosEnviados.length || !cotacaoAtiva?.id) return false;
-    return pedidosEnviados.every((p: any) => p.status === "enviado" || p.status === "confirmado" || p.status === "recebido");
-  }, [pedidosEnviados, cotacaoAtiva?.id]);
+  const { data: economyEstimate } = useQuery({
+    queryKey: ["economy-estimate-conclusao", conclusaoId, pedidosEnviados],
+    enabled: !!conclusaoId && pedidosEnviados.length > 0,
+    queryFn: async () => {
+      const { data: cps, error } = await supabase.from("cotacao_produtos")
+        .select("id, nome, produtos(nome)").eq("cotacao_id", conclusaoId!);
+      if (error) throw error;
+      const precos = await fetchPrecosByCpIds<any>((cps || []).map(cp => cp.id), "cotacao_produto_id, preco");
+      return calcularEconomiaEnviada(pedidosEnviados, cps || [], precos);
+    },
+  });
 
-  const conclusionDismissKey = `conclusao-vista-${cotacaoAtiva?.id}`;
+  // Check if all pedidos are sent → show conclusion
+  const allPedidosSent = useMemo(() => cotacaoConclusao
+    ? podeMostrarConclusao(cotacaoConclusao, pedidosEnviados) : false,
+    [pedidosEnviados, cotacaoConclusao]);
+
+  useEffect(() => { setShowConclusao(false); }, [conclusaoId]);
+
+  const conclusionDismissKey = `conclusao-vista-${cotacaoConclusao?.id}`;
   useEffect(() => {
-    if (allPedidosSent && cotacaoAtiva?.id) {
+    if (allPedidosSent && cotacaoConclusao?.id) {
       // Após reabrir, só finaliza de novo quando algum pedido for reenviado.
       // A marca fica salva na cotação (nuvem), valendo em qualquer aparelho.
-      let reabertaEm: string | null = (cotacaoAtiva as any).reaberta_em ?? null;
+      let reabertaEm: string | null = (cotacaoConclusao as any).reaberta_em ?? null;
       if (!reabertaEm) {
-        try { reabertaEm = localStorage.getItem(`reaberta-${cotacaoAtiva.id}`); } catch {}
+        try { reabertaEm = localStorage.getItem(`reaberta-${cotacaoConclusao.id}`); } catch {}
       }
-      if (reabertaEm) {
+      if (reabertaEm && cotacaoConclusao.status === "ativa") {
         const desde = new Date(reabertaEm).getTime();
         const houveReenvio = pedidosEnviados.some((p: any) => p.enviado_at && new Date(p.enviado_at).getTime() > desde);
         if (!houveReenvio) return;
-        try { localStorage.removeItem(`reaberta-${cotacaoAtiva.id}`); } catch {}
+        try { localStorage.removeItem(`reaberta-${cotacaoConclusao.id}`); } catch {}
       }
       // Auto-finalize the cotação when all orders are sent
-      if (cotacaoAtiva.status === "ativa") {
+      if (cotacaoConclusao.status === "ativa") {
         const _now = new Date();
-        supabase.from("cotacoes").update({ status: "finalizada", finalizada_at: _now.toISOString(), nome: `Cotação ${_now.toLocaleDateString("pt-BR")}` }).eq("id", cotacaoAtiva.id).then(() => {
+        supabase.from("cotacoes").update({ status: "finalizada", finalizada_at: _now.toISOString(), nome: `Cotação ${_now.toLocaleDateString("pt-BR")}` }).eq("id", cotacaoConclusao.id).then(() => {
           queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
           queryClient.invalidateQueries({ queryKey: ["last-cotacao"] });
         });
@@ -476,9 +473,9 @@ const DashboardPage = () => {
       try {
         const dismissed = localStorage.getItem(conclusionDismissKey);
         if (!dismissed) setShowConclusao(true);
-      } catch {}
+      } catch { setShowConclusao(true); }
     }
-  }, [allPedidosSent, cotacaoAtiva?.id, conclusionDismissKey, pedidosEnviados]);
+  }, [allPedidosSent, cotacaoConclusao?.id, conclusionDismissKey, pedidosEnviados]);
 
   const dismissConclusao = () => {
     setShowConclusao(false);
@@ -486,7 +483,7 @@ const DashboardPage = () => {
   };
 
   const pedidoResumos = useMemo(() => 
-    pedidosEnviados.map((p: any) => ({
+    pedidosEnviados.filter(pedidoFoiEnviado).map((p: any) => ({
       fornecedorNome: p.fornecedores?.nome || "Fornecedor",
       total: Number(p.total) || 0,
     })),
@@ -505,9 +502,8 @@ const DashboardPage = () => {
 
   useEffect(() => {
     if (!showConclusao) return;
-    const id = cotacaoAtiva?.id || lastCotacao?.id;
+    const id = cotacaoConclusao?.id || lastCotacao?.id;
     if (!id) return;
-    if (conclusaoSnapshot?.cotacaoId === id && conclusaoSnapshot.pedidos.length > 0) return;
     if (pedidoResumos.length === 0) return;
     setConclusaoSnapshot({
       cotacaoId: id,
@@ -515,16 +511,16 @@ const DashboardPage = () => {
       economia: economyEstimate || null,
       itensSemPreco: (itensSemPreco as any[]).map((cp: any) => cp.nome || "Item sem nome"),
     });
-  }, [showConclusao, cotacaoAtiva?.id, lastCotacao?.id, pedidoResumos, economyEstimate, itensSemPreco, conclusaoSnapshot]);
+  }, [showConclusao, cotacaoConclusao?.id, lastCotacao?.id, pedidoResumos, economyEstimate, itensSemPreco]);
 
   // Nova cotação handler
   const handleNovaCotacao = async (prazoIso: string | null) => {
-    if (!cotacaoAtiva?.id || !novaCotacaoOpt) return;
+    if (!cotacaoConclusao?.id || !novaCotacaoOpt) return;
     setNovaCotacaoLoading(true);
     try {
       // Finalize current
       const _nowFin = new Date();
-      await supabase.from("cotacoes").update({ status: "finalizada", finalizada_at: _nowFin.toISOString(), nome: `Cotação ${_nowFin.toLocaleDateString("pt-BR")}` }).eq("id", cotacaoAtiva.id);
+      if (cotacaoConclusao.status === "ativa") await supabase.from("cotacoes").update({ status: "finalizada", finalizada_at: _nowFin.toISOString(), nome: `Cotação ${_nowFin.toLocaleDateString("pt-BR")}` }).eq("id", cotacaoConclusao.id);
       
       // Create new
       const nome = `Cotação ${format(new Date(), "dd/MM/yyyy HH:mm")}`;
@@ -539,7 +535,7 @@ const DashboardPage = () => {
           toast.info(`${itensSemPreco.length} item(ns) sem preço foram levados para a nova cotação.`);
         }
       } else if (newCot) {
-        const { data: oldCps } = await supabase.from("cotacao_produtos").select("*").eq("cotacao_id", cotacaoAtiva.id);
+        const { data: oldCps } = await supabase.from("cotacao_produtos").select("*").eq("cotacao_id", cotacaoConclusao.id);
         if (oldCps?.length) {
           const newCps = oldCps.map((cp: any) => ({ cotacao_id: newCot.id, produto_id: cp.produto_id, catalogo_mestre_id: cp.catalogo_mestre_id ?? null, nome: cp.nome ?? "", ean: cp.ean ?? null, quantidade: cp.quantidade, tipo_embalagem: cp.tipo_embalagem ?? undefined, fator_embalagem: cp.fator_embalagem ?? undefined }));
           const { data: insertedCps } = await supabase.from("cotacao_produtos").insert(newCps as any).select();
@@ -1320,7 +1316,7 @@ const DashboardPage = () => {
               : conclusaoSnapshot?.itensSemPreco ?? []
           }
           onDownloadPdf={async () => {
-            const id = cotacaoAtiva?.id || conclusaoSnapshot?.cotacaoId || lastCotacao?.id;
+            const id = conclusaoId;
             if (!id) return;
             try {
               await downloadCotacaoPdfById(id);

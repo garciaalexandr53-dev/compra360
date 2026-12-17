@@ -1,5 +1,10 @@
 # Roadmap
 
+## Conclusão e PDF do fechamento
+- [x] Exibir conclusão após finalização pela Análise e com respostas parciais.
+- [x] PDF fiel aos snapshots enviados, sem redistribuir ou mudar quantidades.
+- [x] Validar testes e tela final com download nas duas lojas, comparando cada item ao snapshot enviado.
+
 ## Mensagens profissionais e compactas
 - [x] Padronizar pedido pronto em um único formatador para envio individual e fila.
 - [x] Compactar link da cotação e incluir confirmação de recebimento/previsão de entrega no pedido.

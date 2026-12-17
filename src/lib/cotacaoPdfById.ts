@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { fetchPrecosByCpIds } from "@/lib/supabaseHelpers";
+import { fetchAllRows } from "@/lib/supabaseHelpers";
 import { getCotacaoNome, getCotacaoEmbalagem, getCotacaoFator } from "@/lib/buscaProdutos";
 import {
   exportCotacaoToPdf,
@@ -51,28 +51,37 @@ export function buildPedidosFromRows(rows: ExportRow[]): ExportPedidoForn[] {
   return Array.from(byForn.values()).sort((a, b) => b.total - a.total);
 }
 
+/** Nunca redistribui um fechamento: exporta somente o snapshot enviado. */
+export function buildExportFromPedidos(pedidosSalvos: any[]): { rows: ExportRow[]; pedidos: ExportPedidoForn[]; total: number } {
+  const enviados = pedidosSalvos.filter(p => ["enviado", "confirmado", "recebido"].includes(p.status));
+  if (!enviados.length) throw new Error("Não há pedidos enviados nesta cotação.");
+  const pedidos = enviados.map(p => {
+    if (!Array.isArray(p.itens) || !p.itens.length) throw new Error("Pedido antigo sem itens gravados. Consulte o histórico; o PDF não será recalculado.");
+    const rel = Array.isArray(p.fornecedores) ? p.fornecedores[0] : p.fornecedores;
+    const fornecedor = rel?.nome || "Fornecedor";
+    const itens: ExportRow[] = p.itens.map((it: any) => ({
+      nome: it.produto, embalagem: it.embalagem, fator: Number(it.fator) || 1,
+      qtd: Number(it.quantidade), fornecedor, precoUnit: Number(it.preco),
+      total: Number(it.total), allPrecos: [],
+    }));
+    return { fornecedor, itens, total: Number(p.total) };
+  }).sort((a, b) => b.total - a.total);
+  return { rows: pedidos.flatMap(p => p.itens), pedidos, total: pedidos.reduce((s, p) => s + p.total, 0) };
+}
+
 /** Busca no banco tudo o que o PDF precisa a partir do id da cotação. */
 export async function fetchCotacaoExportData(cotacaoId: string): Promise<CotacaoExportData | null> {
-  const { data: cot } = await supabase
+  const { data: cot, error } = await supabase
     .from("cotacoes")
     .select("id, nome, created_at, finalizada_at, status, lojas(nome)")
     .eq("id", cotacaoId)
     .maybeSingle();
+  if (error) throw error;
   if (!cot) return null;
 
-  const { data: produtos } = await supabase
-    .from("cotacao_produtos")
-    .select("id, nome, quantidade, tipo_embalagem, fator_embalagem, catalogo_mestre_id, produtos(nome, embalagem, fator_embalagem)")
-    .eq("cotacao_id", cotacaoId);
-
-  const cps = produtos || [];
-  const precos = cps.length
-    ? await fetchPrecosByCpIds<any>(cps.map((cp: any) => cp.id), "cotacao_produto_id, preco, fornecedores(nome)")
-    : [];
-
-  const rows = buildRowsFromDetails(cps as any[], precos as any[]);
-  const pedidos = buildPedidosFromRows(rows);
-  const total = rows.reduce((a, r) => a + (r.total || 0), 0);
+  const salvos = await fetchAllRows<any>("pedidos", "id, total, status, itens, fornecedores(nome)",
+    q => q.eq("cotacao_id", cotacaoId).order("id"));
+  const { rows, pedidos, total } = buildExportFromPedidos(salvos);
 
   const lojaRel: any = (cot as any).lojas;
   const lojaNome = Array.isArray(lojaRel) ? lojaRel[0]?.nome : lojaRel?.nome;
