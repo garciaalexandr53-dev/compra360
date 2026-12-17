@@ -31,14 +31,14 @@ describe("mensagem compacta do pedido", () => {
 
   it("mostra quantidade, fator, equivalência, preço e subtotal em uma linha", () => {
     const msg = texto({ fornecedor: { nome: "MUFFATO MAX" }, loja, items: itens });
-    expect(msg).toContain("1 CX c/12 (12 un) × R$ 14,89 = *R$ 178,68*");
-    expect(msg).toContain("2 CX c/24 (48 un) × R$ 2,07 = *R$ 99,36*");
-    expect(msg).toContain("*ITENS:* 2 | *TOTAL GERAL: R$ 278,04*");
+    expect(msg).toContain("1 CX c/12 (12 un) • R$ 14,89 un = *R$ 178,68*");
+    expect(msg).toContain("2 CX c/24 (48 un) • R$ 2,07 un = *R$ 99,36*");
+    expect(msg).toContain("*2 ITENS* | *TOTAL: R$ 278,04*");
   });
 
   it("não repete a equivalência quando a embalagem já é unitária", () => {
     const msg = texto({ fornecedor: { nome: "Fornecedor" }, items: [{ produto: "Repelente", embalagem: "un", quantidade: 6, fator: 1, preco: 14.87, total: 89.22 }] });
-    expect(msg).toContain("6 UN × R$ 14,87 = *R$ 89,22*");
+    expect(msg).toContain("6 UN • R$ 14,87 un = *R$ 89,22*");
     expect(msg).not.toContain("c/1");
     expect(msg).not.toContain("(6 un)");
   });
@@ -49,10 +49,23 @@ describe("mensagem compacta do pedido", () => {
     expect(msg).toContain("_Pedido emitido via Compra360_");
   });
 
-  it("mantém a condição de pagamento no cabeçalho e no fechamento", () => {
+  it("gera o modelo #1072 com os quatro itens e total preservados", () => {
+    const msg = texto({ fornecedor: { nome: "ATACADAO", prazo_pagamento: "21 dias" }, pedidoNumero: 1072, items: [
+      { produto: "Achocolatado Po Toddy Pote 200g", embalagem: "CX", quantidade: 1, fator: 24, preco: 6.39, total: 153.36 },
+      { produto: "Leite Coco Sococo Vidro Tradicional 200ml", embalagem: "CX", quantidade: 1, fator: 24, preco: 5.99, total: 143.76 },
+      { produto: "Maionese Hellmanns Pote 500g", embalagem: "CX", quantidade: 8, fator: 12, preco: 7.17, total: 688.32 },
+      { produto: "Maionese Hellmanns Sache 400g", embalagem: "CX", quantidade: 3, fator: 12, preco: 6.99, total: 251.64 },
+    ] });
+    expect(msg).toContain("📋 *PEDIDO DE COMPRA #1072*\n\n");
+    expect(msg).toContain("*R$ 153,36*\n\n2. *Leite Coco");
+    expect(msg).toContain("8 CX c/12 (96 un) • R$ 7,17 un = *R$ 688,32*");
+    expect(msg).toContain("*4 ITENS* | *TOTAL: R$ 1.237,08*");
+  });
+
+  it("mostra o prazo de pagamento apenas uma vez no cabeçalho", () => {
     const msg = texto({ fornecedor: { nome: "Fornecedor", prazo_pagamento: "21 dias" }, items: [itens[0]] });
-    expect(msg).toContain("*Fornecedor:* Fornecedor | *Condição:* 21 dias");
-    expect(msg).toContain("*Condição de pagamento:* 21 dias");
+    expect(msg).toContain("*Fornecedor:* Fornecedor | *Prazo:* 21 dias");
+    expect(msg.match(/21 dias/g)).toHaveLength(1);
   });
 
   it("omite dados opcionais sem escrever null ou undefined", () => {

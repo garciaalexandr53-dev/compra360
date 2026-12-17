@@ -46,30 +46,35 @@ export function buildMensagemPedido(opts: {
     linhas.push(`⚠️ *PEDIDO ATUALIZADO${pedidoNumero ? ` #${pedidoNumero}` : ""}* — substitui o envio anterior`);
   }
   linhas.push(`📋 *PEDIDO DE COMPRA${pedidoNumero ? ` #${pedidoNumero}` : ""}*`);
+  linhas.push("");
 
   if (loja) {
     const nome = formatNomeLoja(loja.nome);
     const razaoSocial = loja.razao_social?.trim();
     if (nome || razaoSocial) {
       linhas.push(`*Comprador:* ${nome}${razaoSocial ? ` (${razaoSocial})` : ""}`);
+      linhas.push("");
     }
 
     const documentos = [
       loja.cnpj ? `*CNPJ:* ${loja.cnpj}` : "",
       loja.inscricao_estadual ? `*IE:* ${loja.inscricao_estadual}` : "",
     ].filter(Boolean);
-    if (documentos.length) linhas.push(documentos.join(" | "));
+    if (documentos.length) linhas.push(documentos.join(" | "), "");
 
     const cidadeUf = [loja.cidade, loja.uf].filter(Boolean).join(" - ");
     const endereco = [loja.endereco, cidadeUf].filter(Boolean).join(" - ");
     if (endereco || loja.cep) {
       linhas.push(`*Endereço:* ${endereco}${loja.cep ? `${endereco ? " | " : ""}CEP: ${loja.cep}` : ""}`);
+      linhas.push("");
     }
   }
 
   linhas.push(
-    `*Fornecedor:* ${f.nome}${f.prazo_pagamento ? ` | *Condição:* ${f.prazo_pagamento}` : ""}`,
+    `*Fornecedor:* ${f.nome}${f.prazo_pagamento ? ` | *Prazo:* ${f.prazo_pagamento}` : ""}`,
+    "",
     DIVISOR,
+    "",
   );
 
   [...items]
@@ -81,13 +86,13 @@ export function buildMensagemPedido(opts: {
       const equivalente = fator > 1 ? ` (${quantidade(it.quantidade * fator)} un)` : "";
       linhas.push(
         `${index + 1}. *${it.produto}*`,
-        `   ${quantidade(it.quantidade)} ${embalagem}${fatorLabel}${equivalente} × ${formatBRL(it.preco)} = *${formatBRL(it.total)}*`,
+        `   ${quantidade(it.quantidade)} ${embalagem}${fatorLabel}${equivalente} • ${formatBRL(it.preco)} un = *${formatBRL(it.total)}*`,
+        "",
       );
     });
 
   const total = items.reduce((soma, it) => soma + it.total, 0);
-  linhas.push(DIVISOR, `*ITENS:* ${items.length} | *TOTAL GERAL: ${formatBRL(total)}*`);
-  if (f.prazo_pagamento) linhas.push(`*Condição de pagamento:* ${f.prazo_pagamento}`);
+  linhas.push(DIVISOR, `*${items.length} ITENS* | *TOTAL: ${formatBRL(total)}*`);
   linhas.push(
     "",
     "📌 *Por favor, confirme o recebimento e informe a previsão de entrega.*",
