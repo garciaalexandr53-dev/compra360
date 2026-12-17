@@ -78,20 +78,21 @@ export function buildWhatsAppUrl(phone: string | null | undefined, message: stri
     : `https://api.whatsapp.com/send?text=${encoded}`;
 }
 
-/** Line "⏰ Fechamento da cotação: ..." for WhatsApp messages, or "" when no/expired deadline. */
+/** Linha curta do prazo para mensagens de WhatsApp, ou "" quando ausente/vencido. */
 export function formatPrazoMensagem(iso: string | null | undefined, nowMs: number = Date.now()): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (isNaN(d.getTime()) || d.getTime() <= nowMs) return "";
-  const hora = formatHoraLocal(iso);
+  const hora = formatHoraLocal(iso).replace(":", "h");
+  const data = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
   const now = new Date(nowMs);
   const dayKey = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
   const amanha = new Date(now); amanha.setDate(now.getDate() + 1);
   let quando: string;
-  if (dayKey(d) === dayKey(now)) quando = "hoje";
-  else if (dayKey(d) === dayKey(amanha)) quando = "amanhã";
-  else quando = `dia ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
-  return `⏰ *Fechamento da cotação: ${quando} até às ${hora}*`;
+  if (dayKey(d) === dayKey(now)) quando = "Hoje";
+  else if (dayKey(d) === dayKey(amanha)) quando = "Amanhã";
+  else quando = "Dia";
+  return `⏰ *Prazo de resposta:* ${quando} (${data}) até às ${hora}`;
 }
 
 /** Returns "\n\n<line>" or "" to append after the link. */
@@ -100,7 +101,7 @@ export function prazoBloco(iso: string | null | undefined): string {
   return l ? `\n\n${l}` : "";
 }
 
-/** Standard WhatsApp quote message: identifies the store and always includes the deadline when set. */
+/** Mensagem curta da cotação: identifica a loja e mantém o prazo quando definido. */
 export function buildCotacaoMensagem(opts: {
   fornecedorNome: string;
   lojaNome?: string | null;
@@ -109,10 +110,13 @@ export function buildCotacaoMensagem(opts: {
   lembrete?: boolean;
 }): string {
   const loja = opts.lojaNome?.trim();
-  const ident = loja ? `\nAqui é do *${loja}*.` : "";
+  const ident = loja ? `\nAqui é do setor de compras do *${loja}*.` : "";
   const prazo = prazoBloco(opts.prazoIso);
-  if (opts.lembrete) {
-    return `Olá ${opts.fornecedorNome}!${ident} Vi que ainda não preencheu a cotação de preços. Segue o link novamente:\n\n${opts.link}${prazo}\n\nPrecisa de ajuda? Estou à disposição!`;
-  }
-  return `Olá ${opts.fornecedorNome}!${ident} Segue o link para ${loja ? "nossa " : ""}cotação de preços:\n\n${opts.link}${prazo}\n\nPreencha os preços e envie. Obrigado!`;
+  const introducao = opts.lembrete
+    ? "Nossa cotação ainda não foi preenchida. Segue o link novamente:"
+    : `Segue o link da ${loja ? "nossa " : ""}cotação de preços:`;
+  const encerramento = opts.lembrete
+    ? "Ao preencher os preços, basta clicar em *Enviar Preços*. Precisa de ajuda? Estou à disposição!"
+    : "Ao preencher os preços, basta clicar em *Enviar Preços*. Obrigado pela parceria!";
+  return `Olá, ${opts.fornecedorNome}! Tudo bem?${ident}\n\n${introducao}\n🔗 ${opts.link}${prazo}\n\n${encerramento}`;
 }

@@ -56,6 +56,11 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enviar pedido para Atacado A" }));
     await waitFor(() => expect(mocks.salvar).toHaveBeenCalledWith(expect.objectContaining({ items: [expect.objectContaining({ cpId: "arroz", quantidade: 3, fator: 12, preco: 5, total: 180 })] })));
     expect(window.open).toHaveBeenCalledWith(expect.stringContaining("180"), "_blank");
+    const url = vi.mocked(window.open).mock.calls[0][0] as string;
+    const mensagem = decodeURIComponent(url).replace(/\u00a0/g, " ");
+    expect(mensagem).toContain("3 CX c/12 (36 un) × R$ 5,00 = *R$ 180,00*");
+    expect(mensagem).toContain("confirme o recebimento e informe a previsão de entrega");
+    expect(mensagem).not.toContain("Preço unit.:");
   });
   it("cancelar a retirada mantém a última embalagem e excluir tira o fornecedor vazio", async () => {
     abrir();

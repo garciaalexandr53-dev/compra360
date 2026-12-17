@@ -10,8 +10,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import type { Tables } from "@/integrations/supabase/types";
 import { useLojaAtiva } from "@/hooks/useLojaAtiva";
 import { useAuth } from "@/hooks/useAuth";
-import { formatNomeEmpresa, formatNomePessoa, formatNomeLoja } from "@/lib/masks";
+import { formatNomePessoa } from "@/lib/masks";
 import { salvarPedidoEnviado } from "@/lib/pedidoItens";
+import { buildMensagemPedido } from "@/lib/mensagemPedido";
 
 type Fornecedor = Tables<"fornecedores">;
 
@@ -19,6 +20,7 @@ interface OrderItem {
   produto: string;
   embalagem: string;
   quantidade: number;
+  fator: number;
   preco: number;
   total: number;
 }
@@ -133,6 +135,7 @@ const PedidosPage = () => {
         produto: cp.nome || cp.produtos?.nome || "?",
         embalagem: cp.tipo_embalagem || cp.produtos?.embalagem || "un",
         quantidade: qt,
+        fator,
         preco: best.preco,
         total,
       });
@@ -158,8 +161,7 @@ const PedidosPage = () => {
   const sendWhatsApp = async (f: Fornecedor) => {
     const items = orders[f.id] || [];
     if (!items.length) { toast.error("Nenhum item para " + f.nome); return; }
-    const total = items.reduce((s, it) => s + it.total, 0);
-    
+
     // Create pedido record
     let pedidoNumero: number | null = null;
     try {
@@ -171,27 +173,7 @@ const PedidosPage = () => {
       console.error("Failed to create pedido record", e);
     }
 
-    const date = new Date().toLocaleDateString("pt-BR");
-    // Build billing info from active store
-    const billingParts: string[] = [];
-    if (lojaAtiva) {
-      if (lojaAtiva.nome) billingParts.push(`🏪 *Loja:* ${formatNomeLoja(lojaAtiva.nome)}`);
-      if ((lojaAtiva as any).razao_social) billingParts.push(`🏢 *Razão Social:* ${(lojaAtiva as any).razao_social}`);
-      if ((lojaAtiva as any).cnpj) billingParts.push(`📄 *CNPJ:* ${(lojaAtiva as any).cnpj}`);
-      if ((lojaAtiva as any).inscricao_estadual) billingParts.push(`📋 *IE:* ${(lojaAtiva as any).inscricao_estadual}`);
-      if (lojaAtiva.endereco) billingParts.push(`📍 *Endereço:* ${lojaAtiva.endereco}`);
-      const cidadeUf = [(lojaAtiva as any).cidade, (lojaAtiva as any).uf].filter(Boolean).join(" - ");
-      if (cidadeUf) billingParts.push(`\u{1F3D9}\u{FE0F} *Cidade:* ${cidadeUf}`);
-      if ((lojaAtiva as any).cep) billingParts.push(`\u{1F3F7}\u{FE0F} *CEP:* ${(lojaAtiva as any).cep}`);
-    }
-    const billingBlock = billingParts.length > 0 ? `\n-----\n*DADOS PARA FATURAMENTO:*\n${billingParts.join("\n")}\n` : "";
-    let msg = `📋 *PEDIDO DE COMPRA - COMPRA360*${pedidoNumero ? ` #${pedidoNumero}` : ""}\n-----\n📦 *Fornecedor:* ${f.nome}\n📅 *Data:* ${date}\n📝 *Itens:* ${items.length}${f.prazo_pagamento ? `\n💳 *Prazo pagamento:* ${f.prazo_pagamento}` : ""}${billingBlock}\n-----\n`;
-    const sortedItems = [...items].sort((a, b) => a.produto.localeCompare(b.produto));
-    sortedItems.forEach((it, i) => {
-      msg += `\n*${i + 1}. ${it.produto}*\n    Embalagem: ${it.embalagem}\n    Qtd: ${it.quantidade}\n    Preço unit.: R$ ${formatNumber(it.preco)}\n    *Subtotal: R$ ${formatNumber(it.total)}*\n`;
-    });
-    msg += `\n-----\n💰 *TOTAL GERAL: ${formatBRL(total)}*${f.prazo_pagamento ? `\n💳 *Prazo pagamento:* ${f.prazo_pagamento}` : ""}\n-----\n_Enviado via Compra360_`;
-
+    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero });
     window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
   };
 

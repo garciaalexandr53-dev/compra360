@@ -1,5 +1,10 @@
 # Roadmap
 
+## Mensagens profissionais e compactas
+- [x] Padronizar pedido pronto em um único formatador para envio individual e fila.
+- [x] Compactar link da cotação e incluir confirmação de recebimento/previsão de entrega no pedido.
+- [x] Validar testes, build e o texto final gerado pela tela sem abrir WhatsApp real.
+
 ## Alertas de segurança selecionados
 - [x] Validar o cadastro público de interessados sem permitir identificador/data enviados pelo visitante.
 - [x] Restringir a listagem de imagens de e-mail e logotipos a administradores, preservando links públicos.
