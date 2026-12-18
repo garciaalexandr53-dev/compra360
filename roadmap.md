@@ -1,5 +1,10 @@
 # Roadmap
 
+## Refinamentos pontuais dos pedidos WhatsApp
+- [x] Aplicar destaques sem mudar estrutura ou espaçamentos.
+- [x] Preservar emissão original nas três telas de envio.
+- [x] Verificar formatação, reenvio e testes.
+
 ## Conclusão e PDF do fechamento
 - [x] Exibir conclusão após finalização pela Análise e com respostas parciais.
 - [x] PDF fiel aos snapshots enviados, sem redistribuir ou mudar quantidades.

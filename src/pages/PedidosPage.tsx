@@ -164,16 +164,18 @@ const PedidosPage = () => {
 
     // Create pedido record
     let pedidoNumero: number | null = null;
+    let emissao: Date | undefined;
     try {
       const pedido = await createPedidoMutation.mutateAsync({ fornecedor: f, items });
       if (!pedido) return;
+      emissao = pedido.createdAt ? new Date(pedido.createdAt) : undefined;
       pedidoNumero = pedido.numero || null;
       queryClient.invalidateQueries({ queryKey: ["pedidos"] });
     } catch (e) {
       console.error("Failed to create pedido record", e);
     }
 
-    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero });
+    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, emissao });
     window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
   };
 

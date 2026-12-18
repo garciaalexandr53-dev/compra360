@@ -149,17 +149,19 @@ const PedidosContent = () => {
     if (!items.length) { toast.error("Nenhum item para " + f.nome); return; }
 
     let pedidoNumero: number | null = null;
+    let emissao: Date | undefined;
     let atualizado = false;
     try {
       const pedido = await salvarPedido(f, items);
       if (!pedido) { setWhatsappAiLoading(null); return; }
+      emissao = pedido.createdAt ? new Date(pedido.createdAt) : undefined;
       pedidoNumero = pedido.numero;
       atualizado = pedido.atualizado;
     } catch (e) {
       console.error("Failed to create pedido record", e);
     }
 
-    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, atualizado });
+    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, atualizado, emissao });
     window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
   };
 

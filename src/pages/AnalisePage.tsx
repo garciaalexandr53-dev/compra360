@@ -382,14 +382,16 @@ const AnalisePage = () => {
     const items = getSupplierItems(f.id);
     if (!items.length) { toast.error("Nenhum item para " + f.nome); return; }
     let pedidoNumero: number | null = null;
+    let emissao: Date | undefined;
     let atualizado = false;
     try {
       const pedido = await salvarPedido(f, items);
       if (!pedido) return;
+      emissao = pedido.createdAt ? new Date(pedido.createdAt) : undefined;
       pedidoNumero = pedido.numero;
       atualizado = pedido.atualizado;
     } catch (e) { console.error(e); toast.error("Não foi possível salvar o pedido. Tente novamente antes de enviar."); return; }
-    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, atualizado });
+    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, atualizado, emissao });
     window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
   };
 

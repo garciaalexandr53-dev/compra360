@@ -105,7 +105,7 @@ export function buildMensagemPedido(opts: {
     const cidadeUf = [cidade, uf].filter(Boolean).join(" – ");
     const cep = loja.cep?.trim();
     const faturamento = [
-      formatNomeLoja(loja.nome),
+      loja.nome ? `*${formatNomeLoja(loja.nome)}*` : "",
       loja.razao_social?.trim() || "",
       loja.cnpj ? `CNPJ: ${loja.cnpj}` : "",
       loja.inscricao_estadual ? `IE: ${loja.inscricao_estadual}` : "",
@@ -125,9 +125,9 @@ export function buildMensagemPedido(opts: {
       unidades = unidades === null || linha.unidades === null ? null : unidades + linha.unidades;
       linhas.push(
         "",
-        `${String(index + 1).padStart(2, "0")}. ${it.produto.trim()}`,
+        `*${String(index + 1).padStart(2, "0")}. ${it.produto.trim()}*`,
         linha.texto,
-        `Subtotal: ${formatBRL(it.total)}`,
+        `Subtotal: *${formatBRL(it.total)}*`,
       );
     });
 
@@ -144,7 +144,7 @@ export function buildMensagemPedido(opts: {
     "",
     "Favor confirmar o recebimento e a previsão de entrega.",
     "",
-    ASSINATURA_MENSAGEM,
+    `_${ASSINATURA_MENSAGEM}_`,
   );
 
   return linhas.join("\n");

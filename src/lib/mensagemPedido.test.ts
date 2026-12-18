@@ -32,7 +32,7 @@ Pagamento: 21 dias
 ────────────────
 *DADOS PARA FATURAMENTO*
 
-Brand Varejão - São Tomé
+*Brand Varejão - São Tomé*
 Viquete e Garcia Ltda
 CNPJ: 50.118.649/0001-80
 IE: 90996017-76
@@ -42,21 +42,21 @@ São Tomé – PR
 ────────────────
 *ITENS DO PEDIDO*
 
-01. Achocolatado Po Toddy Pote 200g
+*01. Achocolatado Po Toddy Pote 200g*
 1 CX c/24 (24 un.) × R$ 6,39/un.
-Subtotal: R$ 153,36
+Subtotal: *R$ 153,36*
 
-02. Leite Coco Sococo Vidro Tradicional 200ml
+*02. Leite Coco Sococo Vidro Tradicional 200ml*
 1 CX c/24 (24 un.) × R$ 5,99/un.
-Subtotal: R$ 143,76
+Subtotal: *R$ 143,76*
 
-03. Maionese Hellmanns Pote 500g
+*03. Maionese Hellmanns Pote 500g*
 8 CX c/12 (96 un.) × R$ 7,17/un.
-Subtotal: R$ 688,32
+Subtotal: *R$ 688,32*
 
-04. Maionese Hellmanns Sache 400g
+*04. Maionese Hellmanns Sache 400g*
 3 CX c/12 (36 un.) × R$ 6,99/un.
-Subtotal: R$ 251,64
+Subtotal: *R$ 251,64*
 
 ────────────────
 4 itens | 180 unidades
@@ -65,7 +65,7 @@ Subtotal: R$ 251,64
 
 Favor confirmar o recebimento e a previsão de entrega.
 
-Enviado via Compra360`;
+_Enviado via Compra360_`;
 
 describe("mensagem do pedido no padrão Compra360", () => {
   it("reproduz o modelo aprovado do pedido #1072, linha a linha", () => {
@@ -88,7 +88,7 @@ describe("mensagem do pedido no padrão Compra360", () => {
     for (const linha of msg.split("\n")) {
       const qtd = (linha.match(/\*/g) || []).length;
       expect([0, 2]).toContain(qtd);
-      if (qtd === 2) expect(linha).toMatch(/^(⚠️ )?\*\S.*\S\*$/);
+      if (qtd === 2) expect(linha).toMatch(/^(?:(?:⚠️ |Subtotal: )?\*)\S.*\S\*$/);
     }
   });
 
@@ -103,7 +103,7 @@ describe("mensagem do pedido no padrão Compra360", () => {
   it("mostra o pagamento uma única vez e omite dados que a loja não tem", () => {
     const msg = texto({ fornecedor: { nome: "Fornecedor", prazo_pagamento: "21 dias" }, loja: { nome: "Loja" }, items: [itens1072[0]] });
     expect(msg.match(/21 dias/g)).toHaveLength(1);
-    expect(msg).toContain("*DADOS PARA FATURAMENTO*\n\nLoja\n\n────────────────");
+    expect(msg).toContain("*DADOS PARA FATURAMENTO*\n\n*Loja*\n\n────────────────");
     expect(msg).not.toMatch(/CNPJ|IE:|CEP|null|undefined/);
     const semLoja = texto({ fornecedor: { nome: "Fornecedor" }, items: [itens1072[0]] });
     expect(semLoja).not.toContain("DADOS PARA FATURAMENTO");

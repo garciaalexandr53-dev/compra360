@@ -30,6 +30,8 @@ const assinatura = (itens: unknown) => JSON.stringify(itens ?? null);
 export interface PedidoSalvo {
   id: string;
   numero: number | null;
+  /** Data original de criação, nunca a data do reenvio. */
+  createdAt: string;
   /** true quando substitui um pedido já enviado com itens diferentes */
   atualizado: boolean;
   versao: number;
@@ -53,7 +55,7 @@ export async function salvarPedidoEnviado(params: {
 
   const { data: existing } = await supabase
     .from("pedidos")
-    .select("id, numero, status, enviado_at, itens, versao")
+    .select("id, numero, status, enviado_at, itens, versao, created_at")
     .eq("cotacao_id", params.cotacaoId)
     .eq("fornecedor_id", params.fornecedorId)
     .limit(1)
@@ -75,10 +77,10 @@ export async function salvarPedidoEnviado(params: {
       .from("pedidos")
       .update({ total, itens: itens as any, versao, status: (ex.status === "recebido" && !mudou ? "recebido" : "enviado") as any, enviado_at: agora } as any)
       .eq("id", ex.id)
-      .select("id, numero")
+      .select("id, numero, created_at")
       .single();
     if (error) throw error;
-    return { id: data.id, numero: (data as any).numero ?? null, atualizado, versao };
+    return { id: data.id, numero: (data as any).numero ?? null, atualizado, versao, createdAt: ex.created_at };
   }
 
   const { data, error } = await supabase
@@ -93,10 +95,10 @@ export async function salvarPedidoEnviado(params: {
       created_by: params.userId ?? null,
       loja_id: params.lojaId ?? null,
     } as any)
-    .select("id, numero")
+    .select("id, numero, created_at")
     .single();
   if (error) throw error;
-  return { id: data.id, numero: (data as any).numero ?? null, atualizado: false, versao: 1 };
+  return { id: data.id, numero: (data as any).numero ?? null, atualizado: false, versao: 1, createdAt: data.created_at };
 }
 
 /** Aviso das mensagens geradas pela IA; o número do pedido não é repetido no aviso. */

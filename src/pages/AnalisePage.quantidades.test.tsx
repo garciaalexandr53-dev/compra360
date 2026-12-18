@@ -47,6 +47,15 @@ function abrir(status = "rascunho") {
 describe("ajuste na tela real de Pedidos Prontos", () => {
   beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.salvar.mockResolvedValue({ numero: 1, atualizado: false }); vi.spyOn(window, "open").mockImplementation(() => null); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  it("envia a atualização com a emissão original, não com a data atual", async () => {
+    mocks.salvar.mockResolvedValue({ numero: 1072, atualizado: true, createdAt: "2026-12-16T13:00:00.000Z" });
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar pedido para Atacado A" }));
+    await waitFor(() => expect(window.open).toHaveBeenCalled());
+    const mensagem = decodeURIComponent(vi.mocked(window.open).mock.calls[0][0] as string);
+    expect(mensagem).toContain("Emissão: 16/12/2026");
+    expect(mensagem).toContain("PEDIDO ATUALIZADO");
+  });
   it("aumenta a caixa e envia a quantidade final, fator e subtotal corretos", async () => {
     abrir();
     fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
@@ -58,7 +67,7 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     expect(window.open).toHaveBeenCalledWith(expect.stringContaining("180"), "_blank");
     const url = vi.mocked(window.open).mock.calls[0][0] as string;
     const mensagem = decodeURIComponent(url).replace(/\u00a0/g, " ");
-    expect(mensagem).toContain("3 CX c/12 (36 un.) × R$ 5,00/un.\nSubtotal: R$ 180,00");
+    expect(mensagem).toContain("3 CX c/12 (36 un.) × R$ 5,00/un.\nSubtotal: *R$ 180,00*");
     expect(mensagem).toContain("Favor confirmar o recebimento e a previsão de entrega.");
     expect(mensagem).not.toContain("Preço unit.:");
   });
