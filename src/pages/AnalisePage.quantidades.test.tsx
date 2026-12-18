@@ -40,7 +40,8 @@ function abrir(status = "rascunho") {
   client.setQueryData(["pedidos", "status-fechamento", "cot-test"], pedidos);
   salvarFechamento("cot-test", { estrategiaId: "melhor-preco", aplicada: true, ajustes: {} });
   render(<MemoryRouter><QueryClientProvider client={client}><AnalisePage /></QueryClientProvider></MemoryRouter>);
-  fireEvent.click(screen.getByRole("button", { name: /Ver pedidos prontos/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Revisar pedidos/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Consultar produtos de Atacado A" }));
   return client;
 }
 
@@ -103,5 +104,16 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
     expect(mocks.update).not.toHaveBeenCalled();
     expect(carregarFechamento("cot-test").ajustes).toEqual({});
+  });
+  it("desfaz o ajuste pelo bloco recolhível e restaura a quantidade original", async () => {
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
+    await waitFor(() => expect(carregarFechamento("cot-test").ajustes.arroz?.quantidade).toBe(3));
+    fireEvent.click(screen.getByRole("button", { name: /Ajustes de quantidade/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Desfazer" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+    await waitFor(() => expect(carregarFechamento("cot-test").ajustes.arroz).toBeUndefined());
+    expect(mocks.update).toHaveBeenCalledWith("pedidos", { total: 120 });
+    expect(screen.queryByRole("region", { name: "Ajustes de quantidade" })).not.toBeInTheDocument();
   });
 });

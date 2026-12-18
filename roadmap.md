@@ -1,5 +1,10 @@
 # Roadmap
 
+## Ajustes e revisão dos pedidos
+- [x] Organizar ajustes recolhíveis com fornecedor, quantidades e impacto disponível.
+- [x] Compactar revisão por fornecedor com detalhes recolhidos e ações preservadas.
+- [x] Conferir navegador, desfazer e testes sem alterar pedidos reais.
+
 ## Concierge e oportunidades
 - [x] Compactar apresentação, remover saudações e padronizar pendências com cores semânticas.
 - [x] Conferir contagem, valores, progresso e estados das ações no celular e computador.

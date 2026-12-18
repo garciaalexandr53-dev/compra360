@@ -1251,93 +1251,122 @@ const AnalisePage = () => {
           </div>}
         </section>
 
-        {ajustesVisiveis.length > 0 && <section className="space-y-2" aria-label="Ajustes de quantidade">
-          <h3 className="text-sm font-semibold">Ajustes de quantidade</h3>
-          {ajustesVisiveis.map(item => <div key={item.cpId} className="flex items-center justify-between gap-3 border-b py-2">
-            <p className="text-xs min-w-0 break-words">{item.produto}<span className="block text-muted-foreground">
-              {fechamento.ajustes[item.cpId]?.excluido ? "Retirado desta compra" : `${quantidadePedido(item)} → ${quantidadePedido({ ...item, quantidade: fechamento.ajustes[item.cpId]?.quantidade ?? item.quantidade })}`}
-            </span></p>
-            <Button variant="outline" size="sm" disabled={alteracaoBloqueada || fornecedoresComPedidoEnviado.has(item.fornecedorId)} onClick={() => desfazerAjuste(item)}>Desfazer</Button>
-          </div>)}
-        </section>}
+        {ajustesVisiveis.length > 0 && (
+          <section aria-label="Ajustes de quantidade" className="rounded-xl border bg-card">
+            <Collapsible>
+              <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 p-3 text-left">
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  Ajustes de quantidade
+                  <span className="text-xs font-normal text-muted-foreground">({ajustesVisiveis.length})</span>
+                </span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="divide-y border-t px-3">
+                {ajustesVisiveis.map(item => {
+                  const ajuste = fechamento.ajustes[item.cpId];
+                  const itemAtual = scenarioAtivo?.fornecedores.flatMap(f => f.items).find(i => i.cpId === item.cpId);
+                  const impacto = ajuste.excluido ? -item.total : itemAtual ? itemAtual.total - item.total : null;
+                  return <div key={item.cpId} className="flex items-center justify-between gap-3 py-3">
+                    <div className="min-w-0 space-y-1">
+                      <p className="break-words text-sm font-medium">{item.produto}</p>
+                      <p className="text-xs text-muted-foreground">{fornecedores.find(f => f.id === item.fornecedorId)?.nome || scenarioBase?.fornecedores.find(f => f.fornecedorId === item.fornecedorId)?.fornecedorNome}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Anterior: {quantidadePedido(item)}
+                        <span className="block font-medium text-foreground">{ajuste.excluido ? "Retirado desta compra" : `Ajustada: ${quantidadePedido({ ...item, quantidade: ajuste.quantidade ?? item.quantidade })}`}</span>
+                      </p>
+                      {impacto !== null && <p className={`text-xs font-medium tabular-nums ${impacto < 0 ? "text-[hsl(var(--success))]" : "text-muted-foreground"}`}>
+                        Impacto no pedido: {impacto > 0 ? "+" : impacto < 0 ? "−" : ""}{formatBRL(Math.abs(impacto))}
+                      </p>}
+                    </div>
+                    <Button variant="outline" size="sm" className="h-9 shrink-0 text-xs" disabled={alteracaoBloqueada || fornecedoresComPedidoEnviado.has(item.fornecedorId)} onClick={() => desfazerAjuste(item)}>Desfazer</Button>
+                  </div>;
+                })}
+              </CollapsibleContent>
+            </Collapsible>
+          </section>
+        )}
 
-        {/* 8. PEDIDOS — accordion */}
+        {/* 8. REVISÃO DOS PEDIDOS */}
         {fornecedoresComPedido.length > 0 && (
-          <Collapsible open={ordersOpen} onOpenChange={setOrdersOpen}>
-            <div id="pedidos-section"></div>
-            <CollapsibleTrigger className="flex items-center justify-between w-full bg-card border rounded-xl px-4 py-3 hover:bg-muted/30 transition-colors">
-              <span className="text-sm font-bold text-foreground flex items-center gap-2">
-                📋 Ver pedidos prontos
-                <span className="text-xs font-normal text-muted-foreground">({fornecedoresComPedido.length})</span>
-              </span>
-              <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${ordersOpen ? "rotate-180" : ""}`} />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-2 space-y-2">
-              {fornecedoresComPedido.map(({ fornecedor: f, items, total, minimoOk }) => (
-                <div key={f.id} className="bg-card border rounded-xl shadow-sm overflow-hidden">
-                  <div className="px-4 py-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="text-green-600">✅</span>
-                      <span className="font-bold text-foreground text-sm truncate">{f.nome}</span>
-                      {!minimoOk && <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">⚠️ mín.</span>}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-sm font-extrabold font-mono text-foreground">{formatBRL(total)}</span>
-                      <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={`Enviar pedido para ${f.nome}`} disabled={alteracaoBloqueada} onClick={() => sendWhatsApp(f)}>
-                        <Smartphone className="h-4 w-4 text-green-600" />
-                      </Button>
-                    </div>
+          <section aria-label="Revisão dos pedidos" className="rounded-xl border bg-card">
+            <Collapsible open={ordersOpen} onOpenChange={setOrdersOpen}>
+              <div id="pedidos-section"></div>
+              <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 p-3 text-left hover:bg-muted/30 transition-colors">
+                <span className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground">
+                  Revisar pedidos
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{fornecedoresComPedido.length} {fornecedoresComPedido.length === 1 ? "fornecedor" : "fornecedores"}</span>
+                </span>
+                <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${ordersOpen ? "rotate-180" : ""}`} />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-3 border-t p-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">Valor total da compra</span>
+                    <span className="text-lg font-bold tabular-nums text-foreground">{formatBRL(totalGeral)}</span>
                   </div>
-                  {!minimoOk && (
-                    <div className="flex items-center gap-1.5 mx-4 mb-2 px-2 py-1 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg">
-                      <span className="text-amber-600 text-xs">⚠️</span>
-                      <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">
-                        Abaixo do mínimo: {formatBRL(total)} de {formatBRL(f.pedido_minimo || 0)}
-                        {" "}(falta {formatBRL((f.pedido_minimo || 0) - total)})
-                      </span>
-                    </div>
-                  )}
-                  {fornecedoresComPedidoEnviado.has(f.id) && <p className="px-4 pb-2 text-xs text-muted-foreground">Pedido já enviado · quantidade bloqueada</p>}
-                  <div className="border-t overflow-x-auto">
-                    <table className="w-full text-sm min-w-[340px]">
-                      <thead><tr className="bg-muted/50">
-                        <th className="px-3 py-1.5 text-left text-[10px] font-bold uppercase text-muted-foreground">Produto</th>
-                        <th className="px-3 py-1.5 text-center text-[10px] font-bold uppercase text-muted-foreground">Qt</th>
-                        <th className="px-2 py-1.5 text-right text-[10px] font-bold uppercase text-muted-foreground">Preço un.</th>
-                        <th className="px-3 py-1.5 text-right text-[10px] font-bold uppercase text-muted-foreground">Subtotal</th>
-                      </tr></thead>
-                      <tbody>
-                        {items.map((it, i) => (
-                          <tr key={it.cpId} className={i % 2 === 0 ? "bg-muted/20" : ""}>
-                            <td className="px-2 py-2 text-xs font-medium min-w-[85px] break-words">{it.produto}
-                              <span className="block mt-1 text-[10px] text-muted-foreground">{embalagemPedido(it)}</span>
-                            </td>
-                            <td className="px-1 py-2 text-center">
-                              <QuantidadePedidoControl item={it as ScenarioItem}
-                                disabled={alteracaoBloqueada || fornecedoresComPedidoEnviado.has(f.id)}
-                                onChange={q => mudarQuantidade(it as ScenarioItem, q)} />
-                            </td>
-                            <td className="px-3 py-1.5 text-right text-xs font-mono">R${formatNumber(it.preco)}</td>
-                            <td className="px-3 py-1.5 text-right text-xs font-mono font-bold">{formatBRL(it.total)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <div className="px-4 py-2 border-t flex items-center gap-2 justify-end">
-                      <Button size="sm" variant="outline" className="text-xs" disabled={alteracaoBloqueada} onClick={() => openReceipt(f)}><FileText className="h-3 w-3 mr-1" /> Conferência</Button>
-                      <Button size="sm" variant="outline" className="text-xs" onClick={() => sendWhatsAppAi(f)} disabled={alteracaoBloqueada || whatsappAiLoading === f.id}>
-                        {whatsappAiLoading === f.id ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <MessageSquare className="h-3 w-3 mr-1" />} 🤖 IA
-                      </Button>
-                    </div>
-                  </div>
+                  {fornecedoresComPedido.some(o => !o.minimoOk) && <p className="flex items-center gap-1.5 text-xs text-[hsl(var(--warning))]">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {fornecedoresComPedido.filter(o => !o.minimoOk).length} {fornecedoresComPedido.filter(o => !o.minimoOk).length === 1 ? "pendência" : "pendências"} de pedido mínimo
+                  </p>}
                 </div>
-              ))}
-              <div className="bg-card border rounded-xl px-4 py-3 flex items-center justify-between">
-                <span className="text-sm font-bold text-muted-foreground">Total geral</span>
-                <span className="text-lg font-extrabold font-mono text-foreground">{formatBRL(totalGeral)}</span>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
+                {fornecedoresComPedido.map(({ fornecedor: f, items, total, minimoOk }) => (
+                  <article key={f.id} aria-label={`Pedido de ${f.nome}`} className="rounded-lg border bg-card overflow-hidden">
+                    <Collapsible>
+                      <div className="flex items-center gap-1 px-3 pt-3">
+                        <CollapsibleTrigger aria-label={`Consultar produtos de ${f.nome}`} className="group flex min-w-0 flex-1 items-start justify-between gap-2 text-left">
+                          <span className="min-w-0">
+                            <span className="block break-words text-sm font-bold text-foreground">{f.nome}</span>
+                            <span className="mt-1 block text-xs text-muted-foreground">{items.length} {items.length === 1 ? "produto" : "produtos"}</span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-2">
+                            <span className="text-sm font-bold tabular-nums text-foreground">{formatBRL(total)}</span>
+                            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+                          </span>
+                        </CollapsibleTrigger>
+                        <Button size="sm" variant="ghost" className="h-9 w-9 shrink-0 p-0" aria-label={`Enviar pedido para ${f.nome}`} disabled={alteracaoBloqueada} onClick={() => sendWhatsApp(f)}>
+                          <Smartphone className="h-4 w-4 text-[hsl(var(--success))]" />
+                        </Button>
+                      </div>
+                      <div className="space-y-1 px-3 pb-3 pt-2">
+                        {f.prazo_pagamento?.trim() && <p className="text-xs text-muted-foreground">Pagamento: {f.prazo_pagamento}</p>}
+                        {!minimoOk && <p className="flex items-start gap-1.5 text-xs text-[hsl(var(--warning))]">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>Abaixo do mínimo: {formatBRL(total)} de {formatBRL(f.pedido_minimo || 0)} · faltam {formatBRL((f.pedido_minimo || 0) - total)}</span>
+                        </p>}
+                        {fornecedoresComPedidoEnviado.has(f.id) && <p className="text-xs text-muted-foreground">Pedido já enviado · quantidade bloqueada</p>}
+                      </div>
+                      <CollapsibleContent className="border-t">
+                        <div className="divide-y px-3">
+                          {items.map(it => (
+                            <div key={it.cpId} className="space-y-2 py-3">
+                              <p className="break-words text-sm font-medium text-foreground">{it.produto}</p>
+                              <p className="text-xs text-muted-foreground">{embalagemPedido(it)} · Preço unitário: {formatBRL(it.preco)}</p>
+                              <div className="flex items-center justify-between gap-2">
+                                <QuantidadePedidoControl item={it as ScenarioItem}
+                                  disabled={alteracaoBloqueada || fornecedoresComPedidoEnviado.has(f.id)}
+                                  onChange={q => mudarQuantidade(it as ScenarioItem, q)} />
+                                <div className="text-right">
+                                  <p className="text-[11px] text-muted-foreground">Subtotal</p>
+                                  <p className="text-sm font-bold tabular-nums text-foreground">{formatBRL(it.total)}</p>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </CollapsibleContent>
+                      <div className="flex flex-wrap items-center justify-end gap-2 border-t px-3 py-2">
+                        <Button size="sm" variant="outline" className="h-9 gap-1.5 text-xs" disabled={alteracaoBloqueada} onClick={() => openReceipt(f)}><FileText className="h-3.5 w-3.5" /> Conferência</Button>
+                        <Button size="sm" variant="outline" className="h-9 gap-1.5 text-xs" onClick={() => sendWhatsAppAi(f)} disabled={alteracaoBloqueada || whatsappAiLoading === f.id}>
+                          {whatsappAiLoading === f.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MessageSquare className="h-3.5 w-3.5" />} IA
+                        </Button>
+                      </div>
+                    </Collapsible>
+                  </article>
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          </section>
         )}
       </div>
 
