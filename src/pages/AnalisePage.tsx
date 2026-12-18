@@ -27,7 +27,7 @@ import { comporFechamento, alterarAjuste, sugerirDestinoItem, embalagemPedido, q
 import { useFeatureCheck } from "@/components/FeatureGate";
 import PlanosModal from "@/components/PlanosModal";
 import { Skeleton } from "@/components/ui/skeleton";
-import { compararEstrategia } from "@/lib/comparacaoEstrategias";
+import { compararEstrategia, textoComparacaoEstrategia } from "@/lib/comparacaoEstrategias";
 import PainelMovimentacoes from "@/components/analise/PainelMovimentacoes";
 import { formatNomeLoja } from "@/lib/masks";
 import { salvarPedidoEnviado, cabecalhoAtualizado } from "@/lib/pedidoItens";
@@ -968,13 +968,13 @@ const AnalisePage = () => {
                 data-testid={`estrategia-${scenario.id}`}
                 className={`bg-card border rounded-xl shadow-sm overflow-hidden transition-all duration-200 ${
                   isSelected
-                    ? "border-green-600 dark:border-green-500 ring-1 ring-green-600/20"
+                    ? "border-[hsl(var(--success))] ring-1 ring-[hsl(var(--success)/0.2)]"
                     : "hover:shadow-md"
                 }`}
               >
                 {/* CAMADA A — Cabeçalho clicável */}
                 <button
-                  className="w-full text-left p-4 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-600"
+                  className="w-full text-left p-3 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--success))]"
                   aria-label={`Selecionar ${displayName}`}
                   aria-pressed={isSelected}
                   onClick={() => {
@@ -984,49 +984,50 @@ const AnalisePage = () => {
                     }
                   }}
                 >
-                  <div className="flex flex-wrap items-center gap-2 mb-3 min-h-5">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5 min-h-5">
                     {recommendedId === scenario.id && (
                       <span className="text-[11px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
                         Recomendado pelo sistema
                       </span>
                     )}
                     {isSelected && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700 dark:text-green-400 ml-auto">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[hsl(var(--success))] ml-auto">
                         <Check className="h-3.5 w-3.5" aria-hidden="true" /> Selecionado
                       </span>
                     )}
                   </div>
                   <div className="text-lg font-bold text-foreground leading-tight">{displayName}</div>
-                  <div className="text-2xl font-extrabold tabular-nums tracking-tight text-foreground mt-1.5">{formatBRL(scenario.totalGeral)}</div>
-                  <div className="grid grid-cols-2 gap-3 mt-4 border-t pt-3">
+                  <div className="text-xs font-medium text-muted-foreground mt-1">
+                    {scenario.id === "melhor-preco" ? "Menor preço por produto" : scenario.id === "consolidado" ? "Compra concentrada em menos fornecedores" : "Equilíbrio entre preços e pedidos mínimos"}
+                  </div>
+                  <div className="text-2xl font-extrabold tabular-nums tracking-tight text-foreground mt-1">{formatBRL(scenario.totalGeral)}</div>
+                  <div className="grid grid-cols-2 gap-2 mt-2">
                     <div>
                       <div className="text-[11px] text-muted-foreground">Fornecedores</div>
                       <div className="text-sm font-semibold text-foreground">{scenario.numFornecedores}</div>
                     </div>
                     <div>
                       <div className="text-[11px] text-muted-foreground">Economia vs. média</div>
-                      <div className="text-sm font-semibold tabular-nums text-green-700 dark:text-green-400">{formatBRL(economiaVsMedia)}</div>
+                      <div className="text-sm font-semibold tabular-nums text-[hsl(var(--success))]">{formatBRL(economiaVsMedia)}</div>
                     </div>
                   </div>
-                  <div className="mt-3 text-xs">
+                  <div className="mt-2 text-xs">
                     {minIssues.length > 0 ? (
-                      <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+                      <span className="inline-flex items-center gap-1.5 text-[hsl(var(--warning))]">
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         {minIssues.length} {minIssues.length === 1 ? "fornecedor abaixo do pedido mínimo" : "fornecedores abaixo do pedido mínimo"}
                       </span>
                     ) : <span className="text-muted-foreground">Sem pendências de pedido mínimo</span>}
                   </div>
                   {comparacao && (
-                    <div className="mt-3 pt-3 border-t text-xs text-muted-foreground leading-relaxed">
-                      {!comparacao.equivalente ? "Composição diferente do menor custo: produtos, quantidades ou embalagens distintos." :
-                        comparacao.diferenca === 0 ? "Menor custo · mesma composição da compra" :
-                        `+ ${formatBRL(comparacao.diferenca)} vs. menor custo · mesmas quantidades`}
+                    <div className={`mt-2 text-xs leading-relaxed ${scenario.id === "consolidado" && comparacao.equivalente && menorCusto.numFornecedores > scenario.numFornecedores ? "rounded-md bg-muted px-2.5 py-2 font-medium text-foreground" : "text-muted-foreground"}`}>
+                      {textoComparacaoEstrategia(scenario, menorCusto)}
                     </div>
                   )}
                 </button>
 
                 {(scenario.id === "sem-minimo-abaixo" || scenario.id === "consolidado") && scenario.cascadeResult && (
-                  <div className="px-4 pb-2">
+                  <div className="px-3 pb-2">
                     <PainelMovimentacoes
                       cascadeResult={scenario.cascadeResult}
                       defaultExpanded={false}
@@ -1037,7 +1038,7 @@ const AnalisePage = () => {
                 {/* CAMADA B — "Por que essa estratégia?" */}
                 <div className="border-t bg-muted/20">
                   <button
-                    className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                    className="w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
                     aria-expanded={isExpanded}
                     onClick={() => toggleExplanation(scenario.id, scenario)}
                   >
@@ -1045,7 +1046,7 @@ const AnalisePage = () => {
                     <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`} />
                   </button>
                   {isExpanded && (
-                    <div className="px-4 pb-3 animate-in slide-in-from-top-1 duration-200">
+                    <div className="px-3 pb-3 animate-in slide-in-from-top-1 duration-200">
                       <div className="bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800 rounded-lg p-3">
                         {aiExplanationLoading === scenario.id && !aiExplanations[scenario.id] ? (
                           <div className="space-y-2">
@@ -1064,23 +1065,16 @@ const AnalisePage = () => {
                 </div>
 
                 {/* CAMADA C — Botão de ação (apenas no selecionado) */}
-                {isSelected && (
-                  <div className="px-4 pb-4 pt-1">
-                    {isApplied ? (
-                      <div className="w-full h-10 rounded-lg bg-green-100 dark:bg-green-950/30 border border-green-300 dark:border-green-700 flex items-center justify-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400" />
-                        <span className="text-sm font-bold text-green-700 dark:text-green-400">Estratégia aplicada</span>
-                      </div>
-                    ) : (
+                {isSelected && !isApplied && (
+                  <div className="px-3 pb-3 pt-1">
                       <Button
                         onClick={() => applyScenario(scenarioOriginal)}
                         disabled={applyingScenario}
-                        className="w-full h-10 text-sm font-semibold bg-green-600 hover:bg-green-700 text-white"
+                        className="w-full h-10 text-sm font-semibold bg-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.9)] text-[hsl(var(--success-foreground))]"
                       >
                         {applyingScenario ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}
                         {mode === "auto" ? "Aplicar automaticamente" : "Usar esta estratégia"}
                       </Button>
-                    )}
                   </div>
                 )}
               </div>

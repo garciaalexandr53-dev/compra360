@@ -1,6 +1,9 @@
 # Roadmap
 
 ## Visual dos três cards de estratégias
+- [x] Compactar espaços, remover faixa aplicada e destacar as vantagens de cada estratégia.
+- [x] Contextualizar a diferença de custo e fornecedores somente com composição equivalente.
+- [x] Conferir refinamentos no navegador (celular, desktop, seleção e estado aplicado) e executar os testes.
 - [x] Padronizar cards e separar recomendação de seleção, sem alterar otimização ou ações.
 - [x] Mostrar comparativo somente entre compras de composição equivalente.
 - [x] Validar testes e experiência no celular/computador com dados simulados.

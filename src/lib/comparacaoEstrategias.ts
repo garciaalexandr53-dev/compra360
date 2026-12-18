@@ -1,4 +1,5 @@
 import type { Scenario } from "./scenarios";
+import { formatBRL } from "./format";
 
 /** Comparativo de apresentação; não interfere na seleção ou otimização. */
 export function compararEstrategia(atual: Scenario, base: Scenario) {
@@ -20,4 +21,20 @@ export function compararEstrategia(atual: Scenario, base: Scenario) {
     equivalente,
     diferenca: equivalente ? (Math.round(atual.totalGeral * 100) - Math.round(base.totalGeral * 100)) / 100 : null,
   };
+}
+
+/** Texto contextual do card, sem alterar os valores dos cenários. */
+export function textoComparacaoEstrategia(atual: Scenario, base: Scenario) {
+  const comparacao = compararEstrategia(atual, base);
+  if (!comparacao.equivalente) return "Composição diferente do menor custo: produtos, quantidades ou embalagens distintos.";
+  const reducao = base.numFornecedores - atual.numFornecedores;
+  if (atual.id === "consolidado" && reducao > 0) {
+    const fornecedores = `${reducao} ${reducao === 1 ? "fornecedor a menos" : "fornecedores a menos"}`;
+    return comparacao.diferenca === 0
+      ? `Mesmo custo para comprar de ${fornecedores}`
+      : `Apenas ${formatBRL(comparacao.diferenca!)} a mais para comprar de ${fornecedores}`;
+  }
+  return comparacao.diferenca === 0
+    ? "Menor custo · mesma composição da compra"
+    : `+ ${formatBRL(comparacao.diferenca!)} vs. menor custo · mesmas quantidades`;
 }
