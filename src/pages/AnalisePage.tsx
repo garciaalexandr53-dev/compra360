@@ -23,6 +23,7 @@ import RemanejarDialog from "@/components/analise/RemanejarDialog";
 import QuantidadePedidoControl from "@/components/analise/QuantidadePedidoControl";
 import RetirarItemPedidoDialog from "@/components/analise/RetirarItemPedidoDialog";
 import { useFechamentoPedidos } from "@/hooks/useFechamentoPedidos";
+import { calcularEconomiaVsMedia, mediasPorProduto } from "@/lib/economiaVsMedia";
 import { comporFechamento, alterarAjuste, sugerirDestinoItem, embalagemPedido, quantidadePedido, type AjustesPedidos } from "@/lib/ajustesPedidos";
 import { useFeatureCheck } from "@/components/FeatureGate";
 import PlanosModal from "@/components/PlanosModal";
@@ -298,6 +299,12 @@ const AnalisePage = () => {
 
   // ---- Gap analysis ----
   const scenarioAtivo = selectedScenario ?? autoScenario;
+  // Economia vs. média: preços médios cotados aplicados à composição efetiva de cada cenário.
+  const mediasCotadas = useMemo(() => mediasPorProduto(precos), [precos]);
+  const economiaAtiva = useMemo(
+    () => (scenarioAtivo ? calcularEconomiaVsMedia(scenarioAtivo, mediasCotadas) : null),
+    [scenarioAtivo, mediasCotadas],
+  );
   const gapAnalyses = useMemo(() => {
     if (!scenarioAtivo) return [];
     return analyzeGaps(scenarioAtivo, cotacaoProdutos, precos, fornecedores);
@@ -342,7 +349,7 @@ const AnalisePage = () => {
       definirFechamento({ ...fechamento, estrategiaId: base.id, aplicada: true });
       
       // Show celebration screen
-      const econVsMedia = Math.max(0, avgTotal - scenario.totalGeral);
+      const econVsMedia = calcularEconomiaVsMedia(scenario, mediasCotadas).economia;
       setCelebracaoData({
         name: allScenarioCards.find(c => c.scenario.id === scenario.id)?.displayName || scenario.nome,
         total: scenario.totalGeral,
@@ -913,9 +920,23 @@ const AnalisePage = () => {
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">🏆 Economia vs média</div>
-              <div className="text-xl font-extrabold font-mono text-green-600 dark:text-green-400 mt-0.5">
-                {formatBRL(economiaDisponivel)}
+              <div data-testid="economia-cabecalho">
+                {economiaAtiva?.acimaDaMedia ? (
+                  <>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[hsl(var(--warning))]">Acima da média</div>
+                    <div className="text-xl font-extrabold font-mono text-[hsl(var(--warning))] mt-0.5">+ {formatBRL(Math.abs(economiaAtiva.economia))}</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">🏆 Economia vs média</div>
+                    <div className="text-xl font-extrabold font-mono text-green-600 dark:text-green-400 mt-0.5">
+                      {formatBRL(economiaAtiva ? economiaAtiva.economia : economiaDisponivel)}
+                    </div>
+                  </>
+                )}
+                {!!economiaAtiva?.itensSemMedia && (
+                  <div className="text-[10px] text-muted-foreground mt-0.5">{economiaAtiva.itensSemMedia} {economiaAtiva.itensSemMedia === 1 ? "item sem preço médio, fora do cálculo" : "itens sem preço médio, fora do cálculo"}</div>
+                )}
               </div>
             </div>
           </div>
@@ -959,7 +980,7 @@ const AnalisePage = () => {
             const isApplied = appliedScenarioId === scenario.id;
             const isExpanded = expandedExplanation === scenario.id;
             const minIssues = scenario.fornecedores.filter(f => !f.minimoOk);
-            const economiaVsMedia = Math.max(0, avgTotal - scenario.totalGeral);
+            const economiaMedia = calcularEconomiaVsMedia(scenario, mediasCotadas);
             const comparacao = menorCusto ? compararEstrategia(scenario, menorCusto) : null;
 
             return (
@@ -1007,8 +1028,14 @@ const AnalisePage = () => {
                       <div className="text-sm font-semibold text-foreground">{scenario.numFornecedores}</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-muted-foreground">Economia vs. média</div>
-                      <div className="text-sm font-semibold tabular-nums text-[hsl(var(--success))]">{formatBRL(economiaVsMedia)}</div>
+                      <div className="text-[11px] text-muted-foreground">{economiaMedia.acimaDaMedia ? "Acima da média" : "Economia vs. média"}</div>
+                      <div data-testid={`economia-${scenario.id}`} className={`text-sm font-semibold tabular-nums ${economiaMedia.acimaDaMedia ? "inline-flex items-center gap-1 text-[hsl(var(--warning))]" : "text-[hsl(var(--success))]"}`}>
+                        {economiaMedia.acimaDaMedia && <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                        {economiaMedia.acimaDaMedia ? `+ ${formatBRL(Math.abs(economiaMedia.economia))}` : formatBRL(economiaMedia.economia)}
+                      </div>
+                      {economiaMedia.itensSemMedia > 0 && (
+                        <div className="text-[10px] text-muted-foreground">{economiaMedia.itensSemMedia} {economiaMedia.itensSemMedia === 1 ? "item sem preço médio" : "itens sem preço médio"}</div>
+                      )}
                     </div>
                   </div>
                   <div className="mt-2 text-xs">

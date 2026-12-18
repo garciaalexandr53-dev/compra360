@@ -56,6 +56,17 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     expect(mensagem).toContain("Emissão: 16/12/2026");
     expect(mensagem).toContain("PEDIDO ATUALIZADO");
   });
+  it("economia do cabeçalho usa a média na quantidade efetiva e recalcula após o ajuste", async () => {
+    abrir();
+    const cabecalho = () => screen.getByTestId("economia-cabecalho").textContent!.replace(/\u00a0/g, " ");
+    // Arroz: média (5+6)/2 = 5,50 × 2 cx × 12 = 132, comprado por 120. Sal: média 3 = preço pago.
+    expect(cabecalho()).toContain("R$ 12,00");
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
+    // 3 cx: média 198 contra 180 comprados; a base antiga (132) daria resultado negativo.
+    await waitFor(() => expect(cabecalho()).toContain("R$ 18,00"));
+    expect(cabecalho()).not.toContain("Acima da média");
+    expect(screen.getByTestId("economia-melhor-preco").textContent!.replace(/\u00a0/g, " ")).toContain("R$ 18,00");
+  });
   it("aumenta a caixa e envia a quantidade final, fator e subtotal corretos", async () => {
     abrir();
     fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
