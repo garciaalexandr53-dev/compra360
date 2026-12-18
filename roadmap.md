@@ -1,5 +1,10 @@
 # Roadmap
 
+## Concierge e oportunidades
+- [x] Compactar apresentação, remover saudações e padronizar pendências com cores semânticas.
+- [x] Conferir contagem, valores, progresso e estados das ações no celular e computador.
+- [x] Executar testes e verificar os erros de compilação.
+
 ## Visual dos três cards de estratégias
 - [x] Compactar espaços, remover faixa aplicada e destacar as vantagens de cada estratégia.
 - [x] Contextualizar a diferença de custo e fornecedores somente com composição equivalente.
