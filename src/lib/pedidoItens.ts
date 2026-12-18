@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { avisoPedidoAtualizado } from "./mensagemPedido";
 
 export interface PedidoItemSnapshot {
   produto: string;
@@ -98,5 +99,5 @@ export async function salvarPedidoEnviado(params: {
   return { id: data.id, numero: (data as any).numero ?? null, atualizado: false, versao: 1 };
 }
 
-export const cabecalhoAtualizado = (numero: number | null) =>
-  `⚠️ *PEDIDO ATUALIZADO${numero ? ` #${numero}` : ""}* — substitui o envio anterior\n`;
+/** Aviso das mensagens geradas pela IA; o número do pedido não é repetido no aviso. */
+export const cabecalhoAtualizado = (_numero?: number | null) => `${avisoPedidoAtualizado()}\n`;

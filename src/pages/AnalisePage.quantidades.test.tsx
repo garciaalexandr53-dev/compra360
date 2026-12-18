@@ -58,8 +58,8 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     expect(window.open).toHaveBeenCalledWith(expect.stringContaining("180"), "_blank");
     const url = vi.mocked(window.open).mock.calls[0][0] as string;
     const mensagem = decodeURIComponent(url).replace(/\u00a0/g, " ");
-    expect(mensagem).toContain("3 CX c/12 (36 un) • R$ 5,00 un = *R$ 180,00*");
-    expect(mensagem).toContain("confirme o recebimento e informe a previsão de entrega");
+    expect(mensagem).toContain("3 CX c/12 (36 un.) × R$ 5,00/un.\nSubtotal: R$ 180,00");
+    expect(mensagem).toContain("Favor confirmar o recebimento e a previsão de entrega.");
     expect(mensagem).not.toContain("Preço unit.:");
   });
   it("cancelar a retirada mantém a última embalagem e excluir tira o fornecedor vazio", async () => {

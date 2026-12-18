@@ -92,7 +92,7 @@ export function formatPrazoMensagem(iso: string | null | undefined, nowMs: numbe
   if (dayKey(d) === dayKey(now)) quando = "Hoje";
   else if (dayKey(d) === dayKey(amanha)) quando = "Amanhã";
   else quando = "Dia";
-  return `⏰ *Prazo de resposta:* ${quando} (${data}) até às ${hora}`;
+  return `Prazo de resposta: ${quando} (${data}) até às ${hora}`;
 }
 
 /** Returns "\n\n<line>" or "" to append after the link. */
@@ -101,7 +101,12 @@ export function prazoBloco(iso: string | null | undefined): string {
   return l ? `\n\n${l}` : "";
 }
 
-/** Mensagem curta da cotação: identifica a loja e mantém o prazo quando definido. */
+/** Separador curto: 16 caracteres cabem em uma linha mesmo em celulares estreitos. */
+export const DIVISOR_MENSAGEM = "────────────────";
+/** Assinatura única de todas as mensagens enviadas pelo WhatsApp. */
+export const ASSINATURA_MENSAGEM = "Enviado via Compra360";
+
+/** Solicitação e lembrete de cotação no mesmo padrão visual dos pedidos. */
 export function buildCotacaoMensagem(opts: {
   fornecedorNome: string;
   lojaNome?: string | null;
@@ -110,13 +115,19 @@ export function buildCotacaoMensagem(opts: {
   lembrete?: boolean;
 }): string {
   const loja = opts.lojaNome?.trim();
-  const ident = loja ? `\nAqui é do setor de compras do *${loja}*.` : "";
-  const prazo = prazoBloco(opts.prazoIso);
-  const introducao = opts.lembrete
-    ? "Nossa cotação ainda não foi preenchida. Segue o link novamente:"
-    : `Segue o link da ${loja ? "nossa " : ""}cotação de preços:`;
-  const encerramento = opts.lembrete
-    ? "Ao preencher os preços, basta clicar em *Enviar Preços*. Precisa de ajuda? Estou à disposição!"
-    : "Ao preencher os preços, basta clicar em *Enviar Preços*. Obrigado pela parceria!";
-  return `Olá, ${opts.fornecedorNome}! Tudo bem?${ident}\n\n${introducao}\n🔗 ${opts.link}${prazo}\n\n${encerramento}`;
+  const prazo = formatPrazoMensagem(opts.prazoIso);
+  const cabecalho = [`Fornecedor: ${opts.fornecedorNome.trim()}`, loja ? `Cliente: ${loja}` : "", prazo].filter(Boolean);
+  return [
+    `*COMPRA360 | ${opts.lembrete ? "LEMBRETE DE COTAÇÃO" : "SOLICITAÇÃO DE COTAÇÃO"}*`,
+    "",
+    ...cabecalho,
+    "",
+    DIVISOR_MENSAGEM,
+    opts.lembrete ? "Ainda não recebemos seus preços. Acesse pelo link:" : "Informe seus preços pelo link:",
+    opts.link,
+    "",
+    "Ao concluir, toque em *Enviar Preços*.",
+    "",
+    ASSINATURA_MENSAGEM,
+  ].join("\n");
 }
