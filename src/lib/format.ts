@@ -116,7 +116,7 @@ export function buildCotacaoMensagem(opts: {
 }): string {
   const loja = opts.lojaNome?.trim();
   const prazo = formatPrazoMensagem(opts.prazoIso);
-  const cabecalho = [`Fornecedor: ${opts.fornecedorNome.trim()}`, loja ? `Cliente: ${loja}` : "", prazo].filter(Boolean);
+  const cabecalho = [`Fornecedor: ${opts.fornecedorNome.trim()}`, loja ? `Cliente: *${loja}*` : "", prazo].filter(Boolean);
   return [
     `*COMPRA360 | ${opts.lembrete ? "LEMBRETE DE COTAÇÃO" : "SOLICITAÇÃO DE COTAÇÃO"}*`,
     "",
@@ -128,6 +128,6 @@ export function buildCotacaoMensagem(opts: {
     "",
     "Ao concluir, toque em *Enviar Preços*.",
     "",
-    ASSINATURA_MENSAGEM,
+    `_${ASSINATURA_MENSAGEM}_`,
   ].join("\n");
 }
