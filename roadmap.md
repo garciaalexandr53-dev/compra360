@@ -1,5 +1,10 @@
 # Roadmap
 
+## Visual dos três cards de estratégias
+- [x] Padronizar cards e separar recomendação de seleção, sem alterar otimização ou ações.
+- [x] Mostrar comparativo somente entre compras de composição equivalente.
+- [x] Validar testes e experiência no celular/computador com dados simulados.
+
 ## Refinamentos pontuais dos pedidos WhatsApp
 - [x] Aplicar destaques sem mudar estrutura ou espaçamentos.
 - [x] Preservar emissão original nas três telas de envio.

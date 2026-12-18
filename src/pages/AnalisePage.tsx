@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Printer, FileText, MessageSquare, ChevronDown, Smartphone, ArrowLeft, Zap, SlidersHorizontal, TrendingUp, Sparkles, RefreshCw } from "lucide-react";
+import { Loader2, CheckCircle2, Printer, FileText, MessageSquare, ChevronDown, Smartphone, ArrowLeft, Zap, SlidersHorizontal, TrendingUp, Sparkles, RefreshCw, AlertTriangle, Check } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import NegociacaoModal from "@/components/analise/NegociacaoModal";
 import CelebracaoScreen from "@/components/analise/CelebracaoScreen";
@@ -27,6 +27,7 @@ import { comporFechamento, alterarAjuste, sugerirDestinoItem, embalagemPedido, q
 import { useFeatureCheck } from "@/components/FeatureGate";
 import PlanosModal from "@/components/PlanosModal";
 import { Skeleton } from "@/components/ui/skeleton";
+import { compararEstrategia } from "@/lib/comparacaoEstrategias";
 import PainelMovimentacoes from "@/components/analise/PainelMovimentacoes";
 import { formatNomeLoja } from "@/lib/masks";
 import { salvarPedidoEnviado, cabecalhoAtualizado } from "@/lib/pedidoItens";
@@ -842,39 +843,14 @@ const AnalisePage = () => {
   const scenarioEconInteligente = scenarios?.find(s => s.id === "sem-minimo-abaixo");
   const recommendedId = scenarioEconomia?.id;
   
-  const allScenarioCards: { scenario: Scenario; badge: string; badgeColor: string; badgeBg: string; displayName: string }[] = [];
-  
-  // Always show Melhor Preço
-  if (scenarioMelhorPreco) {
-    allScenarioCards.push({
-      scenario: scenarioMelhorPreco,
-      badge: recommendedId === scenarioMelhorPreco.id ? "🏆 MELHOR ESCOLHA" : "💰 MENOR CUSTO",
-      badgeColor: recommendedId === scenarioMelhorPreco.id ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400",
-      badgeBg: recommendedId === scenarioMelhorPreco.id ? "bg-green-100 dark:bg-green-950/40" : "bg-amber-100 dark:bg-amber-950/40",
-      displayName: "Melhor Preço",
-    });
-  }
-  // Show Economia Inteligente when it exists
-  if (scenarioEconInteligente) {
-    allScenarioCards.push({
-      scenario: scenarioEconInteligente,
-      badge: recommendedId === scenarioEconInteligente.id ? "🏆 MELHOR ESCOLHA" : "⚡ RECOMENDADO",
-      badgeColor: recommendedId === scenarioEconInteligente.id ? "text-green-700 dark:text-green-400" : "text-blue-700 dark:text-blue-400",
-      badgeBg: recommendedId === scenarioEconInteligente.id ? "bg-green-100 dark:bg-green-950/40" : "bg-blue-100 dark:bg-blue-950/40",
-      displayName: "Economia Inteligente",
-    });
-  }
-  // Show Consolidado / Menos Fornecedores
-  if (scenarioConsolidado) {
-    allScenarioCards.push({
-      scenario: scenarioConsolidado,
-      badge: recommendedId === scenarioConsolidado.id ? "🏆 MELHOR ESCOLHA" : "📦 MAIS SIMPLES",
-      badgeColor: recommendedId === scenarioConsolidado.id ? "text-green-700 dark:text-green-400" : "text-violet-700 dark:text-violet-400",
-      badgeBg: recommendedId === scenarioConsolidado.id ? "bg-green-100 dark:bg-green-950/40" : "bg-violet-100 dark:bg-violet-950/40",
-      displayName: "Menos Fornecedores",
-    });
-  }
-  
+  const allScenarioCards: { scenario: Scenario; displayName: string }[] = [];
+  if (scenarioMelhorPreco) allScenarioCards.push({ scenario: scenarioMelhorPreco, displayName: "Melhor Preço" });
+  if (scenarioEconInteligente) allScenarioCards.push({ scenario: scenarioEconInteligente, displayName: "Economia Inteligente" });
+  if (scenarioConsolidado) allScenarioCards.push({ scenario: scenarioConsolidado, displayName: "Menos Fornecedores" });
+  const menorCusto = allScenarioCards
+    .map(({ scenario }) => selectedScenario?.id === scenario.id ? selectedScenario : scenario)
+    .reduce<Scenario | undefined>((menor, scenario) => !menor || scenario.totalGeral < menor.totalGeral ? scenario : menor, undefined);
+
   // Sort: recommended first
   allScenarioCards.sort((a, b) => {
     if (a.scenario.id === recommendedId) return -1;
@@ -976,27 +952,31 @@ const AnalisePage = () => {
 
         {/* 7. CARDS DE ESTRATÉGIA */}
         <div className="space-y-3">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {allScenarioCards.map(({ scenario: scenarioOriginal, badge, badgeColor, badgeBg, displayName }) => {
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 items-start">
+          {allScenarioCards.map(({ scenario: scenarioOriginal, displayName }) => {
             const scenario = selectedScenario?.id === scenarioOriginal.id ? selectedScenario : scenarioOriginal;
             const isSelected = effectiveSelectedId === scenario.id;
             const isApplied = appliedScenarioId === scenario.id;
             const isExpanded = expandedExplanation === scenario.id;
             const minIssues = scenario.fornecedores.filter(f => !f.minimoOk);
             const economiaVsMedia = Math.max(0, avgTotal - scenario.totalGeral);
+            const comparacao = menorCusto ? compararEstrategia(scenario, menorCusto) : null;
 
             return (
               <div
                 key={scenario.id}
+                data-testid={`estrategia-${scenario.id}`}
                 className={`bg-card border rounded-xl shadow-sm overflow-hidden transition-all duration-200 ${
                   isSelected
-                    ? "border-green-500 shadow-[0_0_12px_rgba(22,163,74,0.15)]"
+                    ? "border-green-600 dark:border-green-500 ring-1 ring-green-600/20"
                     : "hover:shadow-md"
                 }`}
               >
                 {/* CAMADA A — Cabeçalho clicável */}
                 <button
-                  className="w-full text-left p-4 transition-colors hover:bg-muted/30"
+                  className="w-full text-left p-4 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-600"
+                  aria-label={`Selecionar ${displayName}`}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     setSelectedScenario(scenarioOriginal);
                     if (mode === "auto") {
@@ -1004,47 +984,52 @@ const AnalisePage = () => {
                     }
                   }}
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${badgeBg} ${badgeColor}`}>
-                      {badge}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2 mb-3 min-h-5">
+                    {recommendedId === scenario.id && (
+                      <span className="text-[11px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
+                        Recomendado pelo sistema
+                      </span>
+                    )}
                     {isSelected && (
-                      <span className="text-[10px] font-bold text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-950/40 px-2 py-0.5 rounded-full">
-                        ✓ SELECIONADO
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700 dark:text-green-400 ml-auto">
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" /> Selecionado
                       </span>
                     )}
                   </div>
-                  <div className="text-base font-bold text-foreground">{displayName}</div>
-                  <div className="text-2xl font-extrabold font-mono text-foreground mt-1">{formatBRL(scenario.totalGeral)}</div>
-                  <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground flex-wrap">
-                    <span>{scenario.numFornecedores} fornecedor(es)</span>
-                    {(scenario.cascadeResult?.fornecedoresDescartados ?? 0) > 0 && (
-                      <span className="text-muted-foreground/80">
-                        · {scenario.cascadeResult!.fornecedoresDescartados} fora
-                      </span>
-                    )}
-                    <span className="text-muted-foreground/40">|</span>
-                    {economiaVsMedia > 0 && (
-                      <span className="text-green-600 dark:text-green-400 font-medium">
-                        economia {formatBRL(economiaVsMedia)}
-                      </span>
-                    )}
-                    {minIssues.length > 0 && (
-                      <>
-                        <span className="text-muted-foreground/40">|</span>
-                        <span className="text-amber-600 dark:text-amber-400 font-medium">
-                          ⚠️ {minIssues.length} abaixo do mín.
-                        </span>
-                      </>
-                    )}
+                  <div className="text-lg font-bold text-foreground leading-tight">{displayName}</div>
+                  <div className="text-2xl font-extrabold tabular-nums tracking-tight text-foreground mt-1.5">{formatBRL(scenario.totalGeral)}</div>
+                  <div className="grid grid-cols-2 gap-3 mt-4 border-t pt-3">
+                    <div>
+                      <div className="text-[11px] text-muted-foreground">Fornecedores</div>
+                      <div className="text-sm font-semibold text-foreground">{scenario.numFornecedores}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-muted-foreground">Economia vs. média</div>
+                      <div className="text-sm font-semibold tabular-nums text-green-700 dark:text-green-400">{formatBRL(economiaVsMedia)}</div>
+                    </div>
                   </div>
+                  <div className="mt-3 text-xs">
+                    {minIssues.length > 0 ? (
+                      <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {minIssues.length} {minIssues.length === 1 ? "fornecedor abaixo do pedido mínimo" : "fornecedores abaixo do pedido mínimo"}
+                      </span>
+                    ) : <span className="text-muted-foreground">Sem pendências de pedido mínimo</span>}
+                  </div>
+                  {comparacao && (
+                    <div className="mt-3 pt-3 border-t text-xs text-muted-foreground leading-relaxed">
+                      {!comparacao.equivalente ? "Composição diferente do menor custo: produtos, quantidades ou embalagens distintos." :
+                        comparacao.diferenca === 0 ? "Menor custo · mesma composição da compra" :
+                        `+ ${formatBRL(comparacao.diferenca)} vs. menor custo · mesmas quantidades`}
+                    </div>
+                  )}
                 </button>
 
                 {(scenario.id === "sem-minimo-abaixo" || scenario.id === "consolidado") && scenario.cascadeResult && (
                   <div className="px-4 pb-2">
                     <PainelMovimentacoes
                       cascadeResult={scenario.cascadeResult}
-                      defaultExpanded={scenario.id !== "consolidado"}
+                      defaultExpanded={false}
                     />
                   </div>
                 )}
@@ -1053,9 +1038,10 @@ const AnalisePage = () => {
                 <div className="border-t bg-muted/20">
                   <button
                     className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                    aria-expanded={isExpanded}
                     onClick={() => toggleExplanation(scenario.id, scenario)}
                   >
-                    <span>🤖 Por que essa estratégia?</span>
+                    <span>Por que essa estratégia?</span>
                     <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`} />
                   </button>
                   {isExpanded && (
@@ -1081,18 +1067,18 @@ const AnalisePage = () => {
                 {isSelected && (
                   <div className="px-4 pb-4 pt-1">
                     {isApplied ? (
-                      <div className="w-full h-12 rounded-lg bg-green-100 dark:bg-green-950/30 border border-green-300 dark:border-green-700 flex items-center justify-center gap-2">
+                      <div className="w-full h-10 rounded-lg bg-green-100 dark:bg-green-950/30 border border-green-300 dark:border-green-700 flex items-center justify-center gap-2">
                         <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400" />
-                        <span className="text-sm font-bold text-green-700 dark:text-green-400">✅ Estratégia aplicada!</span>
+                        <span className="text-sm font-bold text-green-700 dark:text-green-400">Estratégia aplicada</span>
                       </div>
                     ) : (
                       <Button
                         onClick={() => applyScenario(scenarioOriginal)}
                         disabled={applyingScenario}
-                        className="w-full h-12 text-sm font-bold bg-green-600 hover:bg-green-700 text-white"
+                        className="w-full h-10 text-sm font-semibold bg-green-600 hover:bg-green-700 text-white"
                       >
                         {applyingScenario ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}
-                        {mode === "auto" ? "✅ Aplicar automaticamente" : "✅ Usar esta estratégia"}
+                        {mode === "auto" ? "Aplicar automaticamente" : "Usar esta estratégia"}
                       </Button>
                     )}
                   </div>
@@ -1106,8 +1092,8 @@ const AnalisePage = () => {
           {/* Disabled consolidated card if not available */}
           {!scenarioConsolidado && (
             <div className="bg-card border rounded-xl p-4 shadow-sm opacity-50">
-              <span className="text-[10px] font-bold uppercase tracking-wider bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 px-2 py-0.5 rounded-full">
-                📦 MAIS SIMPLES
+              <span className="text-[10px] font-bold uppercase tracking-wider bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
+                Indisponível
               </span>
               <div className="text-base font-bold text-foreground mt-2">Menos Fornecedores</div>
               <p className="text-xs text-muted-foreground mt-2">

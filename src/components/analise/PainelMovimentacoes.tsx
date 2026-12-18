@@ -25,11 +25,12 @@ export function PainelMovimentacoes({ cascadeResult, defaultExpanded = true }: P
     <div className="rounded-lg border border-border bg-card overflow-hidden">
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
         className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted/40 transition-colors"
       >
         <span className="text-xs sm:text-sm font-semibold text-foreground text-left">
-          🔍 O que o sistema ajustou
+          O que o sistema ajustou
           {resumo && (
             <span className="block font-normal text-[11px] text-muted-foreground mt-0.5">
               {resumo}
@@ -49,9 +50,9 @@ export function PainelMovimentacoes({ cascadeResult, defaultExpanded = true }: P
       {expanded && (
         <div className="px-3 pb-3 space-y-2.5">
           {boostDetails.length > 0 && (
-            <div className="rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/20 p-2.5 space-y-2">
-              <div className="text-xs sm:text-sm font-semibold text-blue-900 dark:text-blue-200">
-                🔼 Quantidades ajustadas
+            <div className="rounded-md border border-border bg-muted/30 p-2.5 space-y-2">
+              <div className="text-xs sm:text-sm font-semibold text-foreground">
+                Quantidades ajustadas
               </div>
               {boostDetails.map((b, i) => (
                 <div key={i} className="space-y-0.5">
@@ -73,9 +74,9 @@ export function PainelMovimentacoes({ cascadeResult, defaultExpanded = true }: P
           )}
 
           {discardDetails.length > 0 && (
-            <div className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/20 p-2.5 space-y-1">
-              <div className="text-xs sm:text-sm font-semibold text-red-900 dark:text-red-200">
-                🚫 Fornecedores fora desta estratégia ({discardDetails.length})
+            <div className="rounded-md border border-border bg-muted/30 p-2.5 space-y-1">
+              <div className="text-xs sm:text-sm font-semibold text-foreground">
+                Fornecedores fora desta estratégia ({discardDetails.length})
               </div>
               {discardDetails.map((d, i) => (
                 <div key={i} className="text-xs text-muted-foreground break-words">
@@ -93,7 +94,7 @@ export function PainelMovimentacoes({ cascadeResult, defaultExpanded = true }: P
           {pullDetails.length > 0 && (
             <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/20 p-2.5 space-y-2">
               <div className="text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-200">
-                🔀 Itens realocados ({pullDetails.length})
+                Itens realocados ({pullDetails.length})
               </div>
               {pullDetails.map((p, i) => (
                 <div key={i} className="space-y-0.5">
