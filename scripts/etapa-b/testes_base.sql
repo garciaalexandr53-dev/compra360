@@ -14,7 +14,8 @@ end $$;
 create function t.cotacao(_user uuid, _f2 text default 'enviado', _nome text default 'Teste') returns uuid language plpgsql as $$
 declare c uuid; a uuid; b uuid; f1 uuid := '11111111-0000-4000-8000-000000000001'; f2 uuid := '11111111-0000-4000-8000-000000000002'; f3 uuid := '11111111-0000-4000-8000-000000000003';
 begin
-  insert into cotacoes (nome, created_by, loja_id) values (_nome, _user, 'cccccccc-0000-4000-8000-000000000001') returning id into c;
+  insert into lojas (id, nome, user_id) values (md5('loja ' || _user::text)::uuid, 'Loja de teste', _user) on conflict do nothing;
+  insert into cotacoes (nome, created_by, loja_id) values (_nome, _user, md5('loja ' || _user::text)::uuid) returning id into c;
   insert into cotacao_produtos (cotacao_id, nome, quantidade, fator_embalagem) values (c, 'Limpa Estofado 300 ml', 1, 12) returning id into a;
   insert into cotacao_produtos (cotacao_id, nome, quantidade, fator_embalagem) values (c, 'Painel Led 24W', 6, 1) returning id into b;
   insert into precos (cotacao_produto_id, fornecedor_id, preco) values (a, f1, 4.99), (a, f2, 8.90), (a, f3, 9.88), (b, f1, 23.00), (b, f2, 18.99), (b, f3, 20.90);

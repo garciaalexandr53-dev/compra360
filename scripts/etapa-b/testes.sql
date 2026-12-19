@@ -95,6 +95,46 @@ end $$;
 select t.ok((select status = 'ativa' from cotacoes where id = i.id) and (select count(*) = 1 from pedidos where cotacao_id = i.id and status = 'rascunho') and (select count(*) = 0 from cotacao_economias where cotacao_id = i.id),
   'conclusão interrompida desfaz tudo: cotação segue ativa, pedido segue rascunho, nenhum registro') from t.ids i where k = 'C3';
 
+\echo == 5b. Conclusão transacional: só confirma o que de fato aconteceu
+insert into t.ids select 'C4', t.cotacao(:U1, 'rascunho');
+create function t.bloqueia() returns trigger language plpgsql as $$ begin if new.nome = 'bloqueada' or old.nome = 'bloqueada' then return null; end if; return new; end $$;
+create trigger t_bloqueia before update on public.cotacoes for each row execute function t.bloqueia();
+alter table cotacoes disable trigger t_bloqueia; update cotacoes set nome = 'bloqueada' where id = (select id from t.ids where k = 'C4'); alter table cotacoes enable trigger t_bloqueia;
+select t.ok(r like 'ERRO %A cotação não pôde ser finalizada%', 'atualização que não surte efeito: a conclusão responde com erro, nunca com finalizada = true: ' || r)
+  from (select t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L, null, true)::text', (select id from t.ids where k = 'C4')))) x(r);
+select t.ok((select status = 'ativa' and finalizada_at is null from cotacoes where id = i.id) and (select count(*) = 1 from pedidos where cotacao_id = i.id and status = 'rascunho' and enviado_at is null) and (select count(*) = 0 from cotacao_economias where cotacao_id = i.id),
+  'e tudo é desfeito: cotação segue ativa, pedido segue rascunho, nenhum registro') from t.ids i where k = 'C4';
+drop trigger t_bloqueia on public.cotacoes; drop function t.bloqueia();
+select t.ok(r like 'ERRO %Cotação não encontrada%', 'cotação inexistente: erro, sem confirmação: ' || r)
+  from (select t.como('authenticated', :U1, $q$select public.finalizar_cotacao('99999999-0000-4000-8000-000000000009', null, true)::text$q$)) x(r);
+select t.ok(r like 'ERRO 42501%', 'sessão sem usuário: erro, sem confirmação: ' || r)
+  from (select t.como('authenticated', null, format('select public.finalizar_cotacao(%L, null, true)::text', (select id from t.ids where k = 'C4')))) x(r);
+
+\echo == 5c. Marcação de pedidos: exatamente a regra atual de autorização de envio
+-- f1 enviado (pedido já enviado), f2 enviado (rascunho), f3 pendente, f4 entregue, f5 falhou, f6 sem vínculo: só f2 pode ser marcado.
+insert into t.ids select 'M', t.cotacao(:U1, 'rascunho');
+insert into cotacao_fornecedores (cotacao_id, fornecedor_id, status_envio) select id, f, s::envio_status from t.ids, (values
+  ('11111111-0000-4000-8000-000000000003'::uuid, 'pendente'), ('11111111-0000-4000-8000-000000000004', 'entregue'), ('11111111-0000-4000-8000-000000000005', 'falhou')) v(f, s) where k = 'M';
+insert into pedidos (cotacao_id, fornecedor_id, status, total, created_by, itens) select id, f, 'rascunho', 10, :U1, '[{"produto":"Painel Led 24W","quantidade":1,"fator":1,"total":10}]' from t.ids, (values
+  ('11111111-0000-4000-8000-000000000003'::uuid), ('11111111-0000-4000-8000-000000000004'), ('11111111-0000-4000-8000-000000000005'), ('11111111-0000-4000-8000-000000000006')) v(f) where k = 'M';
+insert into t.ids select 'M2', t.cotacao(:U1, 'rascunho');
+select t.ok(r like '%"finalizada": true%' and r like '%"pedidos_marcados": 1%', 'conclusão marca exatamente 1 pedido: ' || r)
+  from (select t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L, null, true)::text', (select id from t.ids where k = 'M')))) x(r);
+select t.ok(count(*) filter (where status = 'enviado') = 2 and count(*) filter (where status = 'rascunho') = 4
+  and bool_and(status = 'enviado') filter (where fornecedor_id in ('11111111-0000-4000-8000-000000000001', '11111111-0000-4000-8000-000000000002'))
+  and bool_and(status = 'rascunho' and enviado_at is null) filter (where fornecedor_id not in ('11111111-0000-4000-8000-000000000001', '11111111-0000-4000-8000-000000000002')),
+  'só o rascunho do fornecedor com envio registrado vira enviado; pendente, entregue, falhou e sem vínculo continuam rascunho') from pedidos where cotacao_id = (select id from t.ids where k = 'M');
+select t.ok(pedidos_enviados = 2 and economia = 47.04 and cardinality(pedidos_ids) = 2, 'o registro congela só com os dois pedidos autorizados') from cotacao_economias where vigente and cotacao_id = (select id from t.ids where k = 'M');
+select t.ok(count(*) filter (where status = 'rascunho') = 1 and (select status = 'ativa' from cotacoes where id = (select id from t.ids where k = 'M2')), 'pedido em rascunho de outra cotação não é tocado') from pedidos where cotacao_id = (select id from t.ids where k = 'M2');
+select t.ok(r like '%"finalizada": true%' and r like '%"pedidos_marcados": 0%', 'sem pedir a marcação (demais pontos de finalização), nenhum pedido é marcado: ' || r)
+  from (select t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L)::text', (select id from t.ids where k = 'M2')))) x(r);
+select t.ok(count(*) filter (where status = 'rascunho') = 1 and count(*) filter (where status = 'enviado') = 1, 'e o rascunho continua rascunho, mesmo com envio registrado') from pedidos where cotacao_id = (select id from t.ids where k = 'M2');
+insert into t.ids select 'M3', t.cotacao(:U1, 'rascunho');
+update pedidos set created_by = :U2 where cotacao_id = (select id from t.ids where k = 'M3') and status = 'rascunho';
+select t.ok(r like '%"finalizada": true%' and r like '%"pedidos_marcados": 0%', 'pedido que o comprador não tem permissão de alterar não é marcado: ' || r)
+  from (select t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L, null, true)::text', (select id from t.ids where k = 'M3')))) x(r);
+select t.ok(count(*) = 1, 'e ele segue em rascunho') from pedidos where cotacao_id = (select id from t.ids where k = 'M3') and status = 'rascunho';
+
 \echo == 6. Sem pedido enviado, pontos residuais, sem base, acima e neutro
 insert into t.ids select 'D', t.cotacao(:U1);
 update pedidos set status = 'rascunho', enviado_at = null where cotacao_id = (select id from t.ids where k = 'D');
@@ -131,6 +171,7 @@ select t.ok(situacao = 'neutro' and economia = 0 and percentual = 0 and custo_me
 insert into t.ids select 'X', t.cotacao(:U2);
 select t.finalizar(id) from t.ids where k = 'X';
 select t.ok(t.como('authenticated', :U1, 'select count(*) from cotacao_economias where user_id <> auth.uid()') = '0' and t.como('authenticated', :U1, 'select count(*) > 0 from cotacao_economias') = 'true', 'cliente 1 lê só os próprios registros');
+select t.ok(t.como('authenticated', :U1, 'select count(*) from cotacao_economias') = (select count(*)::text from cotacao_economias e join cotacoes c on c.id = e.cotacao_id join lojas l on l.id = c.loja_id where c.created_by = :U1 and l.user_id = :U1), 'e lê todos eles (mesmo conjunto das cotações e lojas que acessa)');
 select t.ok(t.como('authenticated', :U2, 'select count(*) from cotacao_economias') = '1', 'cliente 2 lê só o seu (1 registro)');
 select t.ok(t.como('authenticated', 'dddddddd-0000-4000-8000-000000000009', 'select count(*) from cotacao_economias') = '0', 'outro usuário autenticado não lê nada');
 select t.ok(t.como('anon', null, 'select count(*) from cotacao_economias') like 'ERRO 42501%', 'visitante sem login não lê a tabela');
@@ -141,6 +182,39 @@ select t.ok(t.como('service_role', null, 'update cotacao_economias set economia 
 select t.ok(t.como('authenticated', :U1, format('select (public.calcular_economia_cotacao(%L)).situacao', (select id from t.ids where k = 'X'))) like 'ERRO 42501%', 'cálculo interno não é acessível ao app');
 select t.ok(t.como('authenticated', :U1, format('select public._registrar_economia_cotacao(%L)', (select id from t.ids where k = 'X'))) like 'ERRO 42501%', 'gravação interna não é acessível ao app');
 select t.ok(t.como('anon', null, format('select public.finalizar_cotacao(%L)', (select id from t.ids where k = 'X'))) like 'ERRO 42501%', 'visitante sem login não executa a conclusão');
+insert into t.ids select 'L1', t.cotacao(:U1); select t.finalizar(id) from t.ids where k = 'L1';
+insert into lojas (id, nome, user_id) values ('cccccccc-0000-4000-8000-0000000000b2', 'Loja de outro cliente', :U2);
+select t.ok(t.como('authenticated', :U1, format('select count(*) from cotacao_economias where cotacao_id = %L', (select id from t.ids where k = 'L1'))) = '1', 'registro visível quando o usuário acessa a cotação e a loja');
+update cotacoes set loja_id = 'cccccccc-0000-4000-8000-0000000000b2' where id = (select id from t.ids where k = 'L1');
+select t.ok(t.como('authenticated', :U1, format('select count(*) from cotacao_economias where cotacao_id = %L', (select id from t.ids where k = 'L1'))) = '0'
+  and t.como('authenticated', :U2, format('select count(*) from cotacao_economias where cotacao_id = %L', (select id from t.ids where k = 'L1'))) = '0',
+  'cotação em loja de outro cliente: nem o dono da cotação nem o dono da loja leem o registro (é preciso acessar as duas)');
+update cotacoes set loja_id = null where id = (select id from t.ids where k = 'L1');
+select t.ok(t.como('authenticated', :U1, format('select count(*) from cotacao_economias where cotacao_id = %L', (select id from t.ids where k = 'L1'))) = '1', 'cotação sem loja: vale só o acesso à cotação');
+update cotacoes set created_by = :U2 where id = (select id from t.ids where k = 'L1');
+select t.ok(t.como('authenticated', :U1, format('select count(*) from cotacao_economias where cotacao_id = %L', (select id from t.ids where k = 'L1'))) = '0'
+  and t.como('authenticated', :U2, format('select count(*) from cotacao_economias where cotacao_id = %L', (select id from t.ids where k = 'L1'))) = '1',
+  'a leitura acompanha o acesso atual à cotação, não uma cópia do dono guardada no registro');
+update cotacoes set created_by = :U1, loja_id = md5('loja ' || :U1)::uuid where id = (select id from t.ids where k = 'L1');
+select t.ok((select count(*) from pg_policies where schemaname = 'public' and tablename = 'cotacao_economias') = 1
+  and (select cmd = 'SELECT' and roles = '{authenticated}' from pg_policies where schemaname = 'public' and tablename = 'cotacao_economias'), 'a tabela tem uma única política, só de leitura, só para usuários autenticados');
+select t.ok(count(*) = 9 and count(*) filter (where prosecdef) = 2 and bool_and(prorettype = 'trigger'::regtype) filter (where prosecdef) and bool_and(proconfig @> array['search_path=""']),
+  format('%s funções: só as %s de disparo são SECURITY DEFINER e todas usam search_path vazio', count(*), count(*) filter (where prosecdef)))
+  from pg_proc where pronamespace = 'public'::regnamespace and (proname like '%economia%' or proname = 'finalizar_cotacao');
+select t.ok(count(*) = 2 and bool_and(proname = 'finalizar_cotacao' and papel in ('authenticated', 'service_role')), 'só finalizar_cotacao é executável, e só por usuários autenticados e pelo servidor')
+  from pg_proc p cross join (values ('public'), ('anon'), ('authenticated'), ('service_role')) r(papel)
+  where pronamespace = 'public'::regnamespace and (proname like '%economia%' or proname = 'finalizar_cotacao') and has_function_privilege(r.papel, p.oid, 'execute');
+select t.ok(t.como('authenticated', :U1, 'select public._cotacao_economia_ao_mudar_status()') like 'ERRO %' and t.como('authenticated', :U1, 'select public._cotacao_economia_ao_enviar_pedido()') like 'ERRO %', 'funções de disparo não podem ser chamadas pelo app');
+create schema armadilha; grant usage, create on schema armadilha to authenticated;
+select t.como('authenticated', :U1, 'create table armadilha.cotacao_economias (cotacao_id uuid, vigente boolean, economia numeric)');
+select t.como('authenticated', :U1, 'create table armadilha.pedidos (id uuid, cotacao_id uuid, status text, fornecedor_id uuid, total numeric, itens jsonb, enviado_at timestamptz, created_at timestamptz)');
+select t.como('authenticated', :U1, 'create table armadilha.cotacoes (id uuid, status text, created_by uuid, loja_id uuid, finalizada_at timestamptz)');
+insert into t.ids select 'H2', t.cotacao(:U1, 'rascunho');
+select t.como('authenticated', :U1, format($q$select set_config('search_path', 'armadilha, public', true) || (public.finalizar_cotacao(%L, null, true))::text$q$, (select id from t.ids where k = 'H2')));
+select t.ok((select count(*) = 1 and bool_and(vigente and economia = 47.04 and pedidos_enviados = 2) from public.cotacao_economias where cotacao_id = i.id) and (select count(*) = 0 from armadilha.cotacao_economias)
+  and (select status = 'finalizada' from public.cotacoes where id = i.id),
+  'esquema com tabelas homônimas à frente no search_path da sessão: a conclusão age sobre as tabelas verdadeiras e o registro sai correto') from t.ids i where k = 'H2';
+drop schema armadilha cascade;
 insert into t.ids select 'Y', t.cotacao(:U2);
 select t.ok(t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L)', (select id from t.ids where k = 'Y'))) like 'ERRO %Cotação não encontrada%'
   and (select status = 'ativa' from cotacoes where id = (select id from t.ids where k = 'Y')), 'cliente 1 não conclui cotação do cliente 2');

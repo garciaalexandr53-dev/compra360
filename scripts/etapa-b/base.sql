@@ -10,6 +10,7 @@ alter default privileges in schema public grant all on sequences to anon, authen
 create type public.cotacao_status as enum ('ativa','finalizada','cancelada');
 create type public.pedido_status as enum ('rascunho','enviado','confirmado','recebido');
 create type public.envio_status as enum ('pendente','enviado','entregue','falhou');
+create table public.lojas (id uuid primary key default gen_random_uuid(), nome text not null, user_id uuid);
 create table public.produtos (id uuid primary key default gen_random_uuid(), nome text not null, user_id uuid);
 create table public.cotacoes (id uuid primary key default gen_random_uuid(), nome text not null, status cotacao_status not null default 'ativa', created_by uuid, created_at timestamptz not null default now(), finalizada_at timestamptz, loja_id uuid, prazo_resposta timestamptz, reaberta_em timestamptz);
 create table public.cotacao_produtos (id uuid primary key default gen_random_uuid(), cotacao_id uuid not null references cotacoes(id) on delete cascade, produto_id uuid references produtos(id), quantidade numeric default 1, tipo_embalagem text default 'UNI', fator_embalagem integer not null default 1, nome text not null, ean text, catalogo_mestre_id uuid);
@@ -17,6 +18,11 @@ create table public.precos (id uuid primary key default gen_random_uuid(), cotac
 create sequence public.pedidos_numero_seq;
 create table public.pedidos (id uuid primary key default gen_random_uuid(), cotacao_id uuid not null references cotacoes(id) on delete cascade, fornecedor_id uuid not null, status pedido_status not null default 'rascunho', total numeric default 0, created_by uuid, created_at timestamptz not null default now(), enviado_at timestamptz, numero integer not null default nextval('pedidos_numero_seq'), loja_id uuid, itens jsonb, versao integer not null default 1, condicoes jsonb);
 create table public.cotacao_fornecedores (id uuid primary key default gen_random_uuid(), cotacao_id uuid not null references cotacoes(id) on delete cascade, fornecedor_id uuid not null, created_at timestamptz not null default now(), visualizado_em timestamptz, status_envio envio_status not null default 'pendente', enviado_em timestamptz, ultima_atualizacao_status timestamptz);
+alter table lojas enable row level security;
+create policy "Users see own lojas" on lojas for select to authenticated using (user_id = auth.uid());
+create policy "Users insert own lojas" on lojas for insert to authenticated with check (user_id = auth.uid());
+create policy "Users update own lojas" on lojas for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "Users delete own lojas" on lojas for delete to authenticated using (user_id = auth.uid());
 alter table cotacoes enable row level security; alter table pedidos enable row level security; alter table cotacao_produtos enable row level security; alter table precos enable row level security; alter table cotacao_fornecedores enable row level security; alter table produtos enable row level security;
 create policy "Users see own cotacoes" on cotacoes for select using (created_by = auth.uid());
 create policy "Users insert own cotacoes" on cotacoes for insert with check (created_by = auth.uid());
