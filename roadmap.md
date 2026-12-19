@@ -85,3 +85,8 @@
 - [ ] Parte 2 — revisão inteligente (novos, duplicados, pendentes) e importação parcial
 - [x] Parte 3 — memória do formato do ERP por loja
 - [x] Aplicar o mesmo fluxo em Produtos da Loja (ImportProdutosModal)
+
+## Visual do Estado 5 do Painel
+- [x] Consolidar status, economia e ação prioritária, preservando atalhos e revisão.
+- [x] Validar estados não revisado, revisado e reaberto no celular e computador, sem gravações nem envios.
+- [x] Conferir compilação e testes, sem publicar.

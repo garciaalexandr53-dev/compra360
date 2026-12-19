@@ -878,7 +878,7 @@ const DashboardPage = () => {
       <FornecedoresLojaBanner />
       <AppFuncionariosDiscoveryCard />
       <ItensCarregadosBanner cotacaoId={cotacaoAtiva?.id ?? null} />
-      {!showConclusao && <CockpitCard acao={cockpitAcao} />}
+      {!showConclusao && state !== 5 && <CockpitCard acao={cockpitAcao} />}
       <div className="animate-fade-in">
 
 
@@ -1209,95 +1209,87 @@ const DashboardPage = () => {
         })()}
 
         {/* ── STATE 5: All responded — sub-states ── */}
-        {state === 5 && (
-          <div className="space-y-5">
-            {(() => {
-              const est = estadoCotacaoReaberta(cotacaoAtiva as any);
-              return (
-                <div>
-                  <Badge variant="secondary" className={`mb-2 ${est.reaberta ? "bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800" : "bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 border-green-200 dark:border-green-800"}`}>
-                    {est.reaberta ? "🟡 Cotação reaberta" : "🟢 Pronto para decidir!"}
-                  </Badge>
-                  <h1 className="text-fluid-title font-bold text-foreground">{est.titulo}</h1>
-                  {est.subtitulo && <p className="text-sm text-muted-foreground mt-1">{est.subtitulo}</p>}
-                </div>
-              );
-            })()}
-            {economyEstimate && economyEstimate > 0 && (
-              <Card className="border-green-500/30 bg-green-950/10 dark:bg-green-950/20 shadow-[0_0_15px_rgba(16,185,129,0.08)]">
-                <CardContent className="p-4 text-center">
-                  <p className="text-xs text-muted-foreground mb-1">💰 Economia estimada</p>
-                  <p className="text-2xl font-bold text-green-500 dark:text-green-400">{formatBRL(economyEstimate)}</p>
-                  <p className="text-[11px] text-muted-foreground mt-1">comparado à média dos preços recebidos</p>
-                  {isTrial && (
-                    <Button
-                      size="sm"
-                      className="mt-3 w-full gap-2 bg-gradient-to-r from-primary to-primary/80"
-                      onClick={() => setShowPlanos(true)}
-                    >
-                      <Flame className="h-4 w-4" /> {primeiroNome ? `${primeiroNome}, ative` : "Ative"} o Business e continue economizando
-                    </Button>
+        {state === 5 && (() => {
+          const est = estadoCotacaoReaberta(cotacaoAtiva as any);
+          return (
+            <div className="space-y-3">
+              <Card className={`shadow-sm ${est.reaberta ? "border-amber-500/30" : cotacaoRevisada ? "border-green-500/30" : ""}`}>
+                <CardContent className="p-4 sm:p-5 space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">Cotação atual</h1>
+                      <Badge variant="secondary" className={`text-[11px] font-medium ${est.reaberta ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" : cotacaoRevisada ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300" : "bg-primary/10 text-primary"}`}>
+                        {est.reaberta ? "Reaberta" : cotacaoRevisada ? "Pronta para decisão" : "Respostas recebidas"}
+                      </Badge>
+                    </div>
+                    {lojaAtiva && <p className="text-sm text-muted-foreground break-words">{formatNomeLoja(lojaAtiva.nome)}</p>}
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {est.reaberta ? est.subtitulo : cotacaoRevisada ? "Confira os pedidos por fornecedor e siga para o envio." : "Confira os preços recebidos antes de decidir a compra."}
+                    </p>
+                  </div>
+
+                  {economyEstimate && economyEstimate > 0 && (
+                    <div className="border-t pt-3 space-y-1">
+                      <p className="text-xs text-muted-foreground">Economia dos pedidos enviados vs. média</p>
+                      <p className="text-2xl font-semibold tracking-tight tabular-nums text-green-600 dark:text-green-400">{formatBRL(economyEstimate)}</p>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">Com base nos pedidos já enviados e nos preços recebidos nesta cotação.</p>
+                      {isTrial && (
+                        <Button size="sm" variant="outline" className="mt-2 w-full h-auto min-h-9 whitespace-normal text-xs" onClick={() => setShowPlanos(true)}>
+                          {primeiroNome ? `${primeiroNome}, ative` : "Ative"} o Business e continue economizando
+                        </Button>
+                      )}
+                    </div>
                   )}
+
+                  <div className="space-y-2">
+                    {cotacaoRevisada && (
+                      <p className="flex items-center gap-1.5 text-xs font-medium text-green-700 dark:text-green-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Cotação revisada
+                      </p>
+                    )}
+                    <div className="flex flex-col gap-2">
+                      {!cotacaoRevisada && (
+                        <Button className="w-full h-11 gap-2" onClick={handleRevisarCotacao}>
+                          <Eye className="h-4 w-4" /> Revisar cotação
+                        </Button>
+                      )}
+                      <Button className="w-full h-11 gap-2" variant={cotacaoRevisada ? "default" : "outline"} onClick={() => navigate("/analise")}>
+                        Ver pedidos <ArrowRight className="h-4 w-4" />
+                      </Button>
+                      {cotacaoRevisada && (
+                        <Button variant="outline" className="w-full h-10 gap-2 text-xs" onClick={handleRevisarCotacao}>
+                          <Eye className="h-4 w-4" /> Revisar cotação
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
-            )}
 
-            {/* Ajustar cotação: itens, fornecedores, reenvio */}
-            <Card className={estadoCotacaoReaberta(cotacaoAtiva as any).reaberta ? "border-amber-500/40" : ""}>
-              <CardContent className="p-3">
-                <p className="text-xs font-semibold text-muted-foreground mb-2">Ajustar cotação</p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <Button variant="outline" className="h-auto py-2.5 flex-col gap-1 text-xs" onClick={() => navigate("/add-produtos")}>
-                    <PlusCircle className="h-4 w-4" /> Adicionar produtos
-                  </Button>
-                  <Button variant="outline" className="h-auto py-2.5 flex-col gap-1 text-xs" onClick={() => setSupplierModalOpen(true)}>
-                    <Users className="h-4 w-4" /> Fornecedores
-                  </Button>
-                  <Button variant="outline" className="h-auto py-2.5 flex-col gap-1 text-xs" disabled={!selectedFornecedores.length} onClick={() => { setResendMode(true); setSendQueueOpen(true); }}>
-                    <Smartphone className="h-4 w-4" /> Reenviar link
-                  </Button>
-                  <Button variant="outline" className="h-auto py-2.5 flex-col gap-1 text-xs" onClick={() => navigate("/cotacao?from=dashboard")}>
-                    <Table2 className="h-4 w-4" /> Matriz de preços
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+              <Card className="shadow-sm">
+                <CardContent className="p-4 sm:p-5">
+                  <h2 className="text-sm font-semibold text-foreground mb-3">Ajustar cotação</h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <Button variant="outline" className="h-auto min-h-16 py-3 px-2 flex-col gap-2 text-xs whitespace-normal" onClick={() => navigate("/add-produtos")}>
+                      <PlusCircle className="h-4 w-4 text-primary" /> Adicionar produtos
+                    </Button>
+                    <Button variant="outline" className="h-auto min-h-16 py-3 px-2 flex-col gap-2 text-xs whitespace-normal" onClick={() => setSupplierModalOpen(true)}>
+                      <Users className="h-4 w-4 text-primary" /> Fornecedores
+                    </Button>
+                    <Button variant="outline" className="h-auto min-h-16 py-3 px-2 flex-col gap-2 text-xs whitespace-normal" disabled={!selectedFornecedores.length} onClick={() => { setResendMode(true); setSendQueueOpen(true); }}>
+                      <Smartphone className="h-4 w-4 text-primary" /> Reenviar link
+                    </Button>
+                    <Button variant="outline" className="h-auto min-h-16 py-3 px-2 flex-col gap-2 text-xs whitespace-normal" onClick={() => navigate("/cotacao?from=dashboard")}>
+                      <Table2 className="h-4 w-4 text-primary" /> Matriz de preços
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+              <DashboardProgress currentStep={4} />
+            </div>
+          );
+        })()}
 
-
-            {/* Sub-state A: Revisar cotação (primary) */}
-            <Button
-              className={`w-full h-14 text-base gap-2 ${
-                !cotacaoRevisada
-                  ? "bg-gradient-to-r from-primary to-primary/80 shadow-lg"
-                  : "border-green-500 text-green-700 dark:text-green-400"
-              }`}
-              variant={cotacaoRevisada ? "outline" : "default"}
-              onClick={handleRevisarCotacao}
-            >
-              {cotacaoRevisada ? (
-                <><CheckCircle2 className="h-5 w-5" /> Cotação revisada ✓</>
-              ) : (
-                <><Eye className="h-5 w-5" /> 1. Revisar cotação completa</>
-              )}
-            </Button>
-
-            {/* Sub-state B: Ver pedidos (becomes primary after review) */}
-            <Button
-              className={`w-full gap-2 ${
-                cotacaoRevisada
-                  ? "h-14 text-base bg-gradient-to-r from-primary to-primary/80 shadow-lg animate-fade-in"
-                  : "h-12"
-              }`}
-              variant={cotacaoRevisada ? "default" : "outline"}
-              onClick={() => navigate("/analise")}
-            >
-              <Trophy className={cotacaoRevisada ? "h-5 w-5" : "h-4 w-4"} />
-              {cotacaoRevisada ? "2. Ver pedidos prontos para envio 🏆" : "2. Ver pedidos prontos para envio"}
-            </Button>
-
-            <DashboardProgress currentStep={4} />
-          </div>
-        )}
       </div>
 
       
