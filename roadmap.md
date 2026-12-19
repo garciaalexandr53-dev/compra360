@@ -1,5 +1,12 @@
 # Roadmap
 
+## Modal Nova cotação e ajustes finais da conclusão
+- [x] Compactar opções, remover emojis e apresentar prazo com data completa sem alterar sua regra.
+- [x] Diagnosticar a contagem de itens importados e preservar histórico, cadastro geral e isolamento por loja.
+- [x] Confirmar verde da conclusão e estados de economia sem alterar cálculos.
+- [x] Validar as três opções, aviso, cancelamentos e prazo no celular/computador com dados simulados.
+- [x] Executar suíte completa e conferir compilação, sem gravações reais ou publicação.
+
 ## Tela Compra finalizada
 - [x] Compactar apresentação com loja, economia, totais, resumo e avisos preservados.
 - [x] Registrar visualização ao fechar ou abrir o histórico, sem repetir confetes em PDF ou cancelamento de Nova cotação.
