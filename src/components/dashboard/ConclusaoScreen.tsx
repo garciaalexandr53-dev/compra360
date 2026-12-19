@@ -81,7 +81,7 @@ const ConclusaoScreen = ({ economyEstimate, pedidos, lojaNome, itensSemPreco = [
         <Card className="my-auto w-full max-w-lg shadow-lg">
           <CardContent className="space-y-4 p-4 sm:p-6">
             <header className="space-y-3 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-success/10 text-success">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]">
                 <Check className="h-6 w-6" strokeWidth={2.5} aria-hidden="true" />
               </div>
               <div className="space-y-1">
@@ -101,7 +101,7 @@ const ConclusaoScreen = ({ economyEstimate, pedidos, lojaNome, itensSemPreco = [
               {economyEstimate != null && economyEstimate > 0 && (
                 <div className="pb-4 text-center">
                   <p className="text-sm font-medium text-success">Economia vs. média cotada</p>
-                  <p className="mt-1 text-3xl font-bold tracking-tight text-success">{formatBRL(economyEstimate)}</p>
+                  <p className="mt-1 text-3xl font-bold tracking-tight text-[hsl(var(--success))]">{formatBRL(economyEstimate)}</p>
                 </div>
               )}
 
