@@ -47,7 +47,7 @@ Cada fornecedor recebe um **token único** usado para gerar o link de cotação.
   },
   {
     icon: BarChart3,
-    title: "4. Cotação (Matriz de Preços)",
+    title: "4. Cotação (Tabela de Preços)",
     color: "text-emerald-600",
     content: `A tela principal do sistema. Exibe uma **grade comparativa** com todos os produtos × fornecedores.
 

@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Search, Save, RefreshCw, FileWarning, Filter, Users, Sparkles, Wand2, MoreHorizontal, FileSpreadsheet, RotateCcw, Copy, HelpCircle, ClipboardCopy, Trash2, Target, ArrowLeft, ArrowRight, AlertTriangle } from "lucide-react";
+import { Plus, Search, Save, RefreshCw, FileWarning, Filter, Users, Sparkles, Wand2, MoreHorizontal, FileSpreadsheet, RotateCcw, Copy, HelpCircle, ClipboardCopy, Trash2, Target, ArrowLeft, ArrowRight, AlertTriangle, Table2, List } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { formatBRL, formatNumber } from "@/lib/format";
@@ -883,8 +883,8 @@ const CotacaoPage = () => {
           if (!value) return;
           setSearchParams((prev) => { const next = new URLSearchParams(prev); if (value === "produto") next.set("visualizacao", "produto"); else next.delete("visualizacao"); return next; }, { replace: true });
         }}>
-          <ToggleGroupItem value="matriz" className="h-9 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">Matriz</ToggleGroupItem>
-          <ToggleGroupItem value="produto" className="h-9 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">Por produto</ToggleGroupItem>
+          <ToggleGroupItem value="matriz" className="h-9 gap-1.5 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"><Table2 className="h-4 w-4" aria-hidden="true" /> Tabela</ToggleGroupItem>
+          <ToggleGroupItem value="produto" className="h-9 gap-1.5 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"><List className="h-4 w-4" aria-hidden="true" /> Por produto</ToggleGroupItem>
         </ToggleGroup>
         <div aria-label="Ferramentas da cotação" className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
@@ -1015,7 +1015,7 @@ const CotacaoPage = () => {
         </button>
       </div>
 
-      {visualizacao === "matriz" && <div className="shrink-0 px-3 py-1 text-[11px] text-muted-foreground sm:px-4">Deslize a matriz para comparar fornecedores.</div>}
+      {visualizacao === "matriz" && <div className="shrink-0 px-3 py-1 text-[11px] text-muted-foreground sm:px-4">Deslize a tabela para comparar fornecedores.</div>}
       <TabelaCotacao
         visualizacao={visualizacao}
         filteredItems={filteredItems}

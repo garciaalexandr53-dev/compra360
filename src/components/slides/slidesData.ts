@@ -72,7 +72,7 @@ export const slides: Slide[] = [
     kicker: "A solução",
     title: "Uma plataforma para todo o ciclo de compra",
     cards: [
-      { icon: "Scale", title: "Comparar", text: "Todos os fornecedores na mesma matriz, produto por produto." },
+      { icon: "Scale", title: "Comparar", text: "Todos os fornecedores na mesma tabela, produto por produto." },
       { icon: "PiggyBank", title: "Economizar", text: "O melhor preço destacado automaticamente em cada item." },
       { icon: "Clock", title: "Ganhar tempo", text: "Envio, resposta e pedido em um fluxo só, pelo WhatsApp." },
     ],
@@ -269,7 +269,7 @@ export const slides: Slide[] = [
   {
     id: "matriz",
     kicker: "Passo 2 · Cotar",
-    title: "Matriz comparativa de preços",
+    title: "Tabela comparativa de preços",
     matrix: true,
     note: "Produtos nas linhas, fornecedores nas colunas. O melhor preço aparece destacado.",
   },

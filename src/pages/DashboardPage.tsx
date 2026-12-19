@@ -1316,7 +1316,7 @@ const DashboardPage = () => {
                       <Smartphone className="h-4 w-4 text-primary" /> Reenviar link
                     </Button>
                     <Button variant="outline" className="h-auto min-h-16 py-3 px-2 flex-col gap-2 text-xs whitespace-normal" onClick={() => navigate("/cotacao?from=dashboard")}>
-                      <Table2 className="h-4 w-4 text-primary" /> Matriz de preços
+                      <Table2 className="h-4 w-4 text-primary" /> Tabela de preços
                     </Button>
                   </div>
                 </CardContent>

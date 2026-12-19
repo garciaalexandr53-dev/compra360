@@ -98,7 +98,7 @@ const ModalFornecedores = ({
         <div className="shrink-0 space-y-3 px-4 pt-5 pb-3 sm:px-6">
           <DialogHeader className="text-left pr-6">
             <DialogTitle>Selecionar fornecedores</DialogTitle>
-            <DialogDescription>Escolha quem participará desta cotação. Somente os selecionados entram na matriz de preços e nos cálculos.</DialogDescription>
+            <DialogDescription>Escolha quem participará desta cotação. Somente os selecionados entram na tabela de preços e nos cálculos.</DialogDescription>
           </DialogHeader>
           <div className="relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground pointer-events-none" />
