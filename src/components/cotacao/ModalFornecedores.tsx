@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Clock } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Clock, Search } from "lucide-react";
 import { formatBRL } from "@/lib/format";
 import type { Tables } from "@/integrations/supabase/types";
-import { formatNomeEmpresa, formatNomePessoa, formatNomeLoja } from "@/lib/masks";
+import { formatNomeEmpresa, formatNomePessoa } from "@/lib/masks";
 
 type Fornecedor = Tables<"fornecedores">;
 
@@ -51,6 +52,9 @@ const ModalFornecedores = ({
   const [prazoLocal, setPrazoLocal] = useState<string>(isoToDatetimeLocal(prazoIso));
   const [semPrazo, setSemPrazo] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
+  const [busca, setBusca] = useState("");
+
+  useEffect(() => { if (!open) setBusca(""); }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -80,55 +84,65 @@ const ModalFornecedores = ({
 
   const selectedCount = fornecedores.filter(f => selectedSuppliers[f.id] === true).length;
 
+  const normalizar = (valor: string) => valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  const termo = normalizar(busca.trim());
+  const fornecedoresVisiveis = fornecedores.filter(f =>
+    !termo || normalizar(f.nome || "").includes(termo) || normalizar(f.representante || "").includes(termo)
+  );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>👥 Fornecedores da Cotação</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">Selecione quais fornecedores participam desta cotação. Apenas os selecionados aparecem na tabela e nos cálculos.</p>
-        <div className="flex items-center gap-3 mt-2 mb-1">
-          <Button variant="outline" size="sm" onClick={() => onSelectAll(true)}>Selecionar todos</Button>
-          <Button variant="outline" size="sm" onClick={() => onSelectAll(false)}>Desmarcar todos</Button>
+      <DialogContent className="max-w-lg flex flex-col gap-0 overflow-hidden p-0 sm:p-0">
+        <div className="shrink-0 space-y-3 px-4 pt-5 pb-3 sm:px-6">
+          <DialogHeader className="text-left pr-6">
+            <DialogTitle>Selecionar fornecedores</DialogTitle>
+            <DialogDescription>Escolha quem participará desta cotação. Somente os selecionados entram na matriz de preços e nos cálculos.</DialogDescription>
+          </DialogHeader>
+          <div className="relative">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground pointer-events-none" />
+            <Input aria-label="Buscar fornecedor ou representante" placeholder="Buscar fornecedor ou representante" value={busca} onChange={e => setBusca(e.target.value)} className="pl-9" />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span className="text-sm font-semibold text-primary" role="status">{selectedCount} {selectedCount === 1 ? "selecionado" : "selecionados"}</span>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" className="px-2 text-xs sm:text-sm text-primary" onClick={() => onSelectAll(true)}>Selecionar todos</Button>
+              <Button variant="ghost" size="sm" className="px-2 text-xs sm:text-sm" onClick={() => onSelectAll(false)}>Limpar seleção</Button>
+            </div>
+          </div>
+          {termo && <p className="text-xs text-muted-foreground">{fornecedoresVisiveis.length} de {fornecedores.length} fornecedores exibidos. Selecionar todos e limpar seleção afetam a lista completa, mesmo os ocultos pela busca.</p>}
         </div>
-        <div className="space-y-2 max-h-[280px] overflow-y-auto mt-2">
-          {fornecedores.map((f) => (
-            <label
-              key={f.id}
-              className={`flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition-colors ${selectedSuppliers[f.id] === true ? "border-primary/30 bg-primary/5" : "border-border hover:border-muted-foreground/30 opacity-60"}`}
-              onClick={() => onToggle(f.id)}
-            >
-              <Checkbox
-                checked={selectedSuppliers[f.id] === true}
-                onCheckedChange={() => onToggle(f.id)}
-              />
-
-              <div className="flex-1">
-                <div className="text-sm font-bold">{formatNomeEmpresa(f.nome)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {f.representante && `${formatNomePessoa(f.representante)}`}
-                  {f.telefone && ` · ${f.telefone}`}
-                  {f.pedido_minimo && f.pedido_minimo > 0 ? ` · mín: ${formatBRL(f.pedido_minimo)}` : ""}
-                </div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6" data-testid="conteudo-selecao-fornecedores">
+          <div className="divide-y divide-border border-t border-border">
+            {fornecedoresVisiveis.map(f => (
+              <div key={f.id} className={`flex items-start gap-3 py-3 rounded-sm transition-colors ${selectedSuppliers[f.id] === true ? "bg-primary/5" : "hover:bg-muted/50"}`}>
+                <Checkbox id={`selecionar-fornecedor-${f.id}`} className="mt-1 ml-1 shrink-0" checked={selectedSuppliers[f.id] === true} onCheckedChange={() => onToggle(f.id)} />
+                <label htmlFor={`selecionar-fornecedor-${f.id}`} className="flex-1 min-w-0 cursor-pointer pr-1 space-y-1">
+                  <span className="block text-sm font-semibold break-words">{formatNomeEmpresa(f.nome)}</span>
+                  <span className="block text-xs text-muted-foreground break-words">
+                    {f.representante && <span className="block">{formatNomePessoa(f.representante)}</span>}
+                    {f.telefone && <span className="block">{f.telefone}</span>}
+                    {f.pedido_minimo && f.pedido_minimo > 0 ? <span className="block">Pedido mínimo {formatBRL(f.pedido_minimo)}</span> : null}
+                  </span>
+                </label>
               </div>
-            </label>
-          ))}
-        </div>
+            ))}
+            {fornecedoresVisiveis.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{termo ? "Nenhum fornecedor encontrado." : "Nenhum fornecedor disponível."}</p>}
+          </div>
 
         {enablePrazo && (
-          <div className="mt-3 p-3 rounded-lg border border-border bg-muted/30 space-y-2">
+          <div className="mt-3 py-4 border-t border-border space-y-3">
             <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-[hsl(var(--brand))]" />
-              <span className="text-sm font-semibold">⏰ Prazo para resposta</span>
+              <Clock className="h-4 w-4 text-primary" />
+              <span className="text-sm font-semibold">Prazo para resposta</span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-4 gap-2">
               {[4, 8, 24, 48].map((h) => (
                 <Button
                   key={h}
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-7 px-2 text-xs"
+                  className="h-9 px-2 text-sm"
                   onClick={() => handleQuick(h)}
                 >
                   +{h}h
@@ -140,25 +154,26 @@ const ModalFornecedores = ({
               value={prazoLocal}
               disabled={semPrazo}
               onChange={(e) => setPrazoLocal(e.target.value)}
-              className="w-full h-9 px-3 rounded-md border bg-background text-sm disabled:opacity-50"
+              className="w-full min-w-0 h-10 px-3 rounded-md border border-input bg-background text-base sm:text-sm disabled:opacity-50"
               aria-label="Data e hora limite para resposta"
             />
-            <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
               <input
                 type="checkbox"
                 checked={semPrazo}
                 onChange={(e) => setSemPrazo(e.target.checked)}
-                className="accent-[hsl(var(--brand))]"
+                className="accent-primary"
               />
               Sem prazo definido
             </label>
           </div>
         )}
 
-        <DialogFooter>
+        </div>
+        <DialogFooter className="shrink-0 flex-row gap-2 border-t border-border bg-background px-4 py-3 sm:px-6 sm:space-x-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={handleSave} disabled={saving || selectedCount === 0} className="bg-gradient-to-r from-[hsl(var(--brand-light))] to-[hsl(var(--brand))]">
-            Salvar Seleção{selectedCount > 0 ? ` (${selectedCount})` : ""}
+          <Button onClick={handleSave} disabled={saving || selectedCount === 0} className="flex-1 sm:flex-none">
+            Salvar seleção{selectedCount > 0 ? ` (${selectedCount})` : ""}
           </Button>
         </DialogFooter>
       </DialogContent>

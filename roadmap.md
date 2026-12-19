@@ -100,3 +100,8 @@
 - [x] Consolidar status, loja, indicadores e ações, integrando as orientações e mantendo a IA discreta.
 - [x] Validar cenários com e sem fornecedores no celular e computador, sem gravações nem envios.
 - [x] Conferir compilação e suíte, sem publicar.
+
+## Modal de seleção de fornecedores
+- [x] Refinar lista, contagem, prazo e ações fixas; busca local preservando seleção total.
+- [x] Validar busca e seleção com listas extensas no celular e desktop, sem gravações nem mensagens.
+- [x] Conferir testes e compilação, sem publicar.
