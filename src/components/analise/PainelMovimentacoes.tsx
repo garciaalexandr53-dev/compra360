@@ -9,14 +9,26 @@ interface Props {
 }
 
 export function PainelMovimentacoes({ cascadeResult, defaultExpanded = true }: Props) {
-  const { boostDetails, pullDetails, discardDetails, custoExtraTotal } = cascadeResult;
+  const { boostDetails, pullDetails, custoExtraTotal } = cascadeResult;
+  // Cada fornecedor eliminado aparece uma única vez.
+  const idsEliminados = new Set<string>();
+  const discardDetails = cascadeResult.discardDetails.filter((d) => {
+    const id = d.fornecedorId || d.fornecedorNome;
+    if (idsEliminados.has(id)) return false;
+    idsEliminados.add(id);
+    return true;
+  });
   const hasAny =
     boostDetails.length > 0 || pullDetails.length > 0 || discardDetails.length > 0;
   const [expanded, setExpanded] = useState(defaultExpanded);
 
   const resumo = [
-    discardDetails.length > 0 ? `${discardDetails.length} fornecedor(es) fora` : null,
-    pullDetails.length > 0 ? `${pullDetails.length} item(ns) realocado(s)` : null,
+    discardDetails.length > 0
+      ? `${discardDetails.length} ${discardDetails.length === 1 ? "fornecedor eliminado" : "fornecedores eliminados"} pela consolidação`
+      : null,
+    pullDetails.length > 0
+      ? `${pullDetails.length} ${pullDetails.length === 1 ? "item realocado" : "itens realocados"}`
+      : null,
   ].filter(Boolean).join(" · ");
 
   if (!hasAny) return null;
@@ -76,7 +88,7 @@ export function PainelMovimentacoes({ cascadeResult, defaultExpanded = true }: P
           {discardDetails.length > 0 && (
             <div className="rounded-md border border-border bg-muted/30 p-2.5 space-y-1">
               <div className="text-xs sm:text-sm font-semibold text-foreground">
-                Fornecedores fora desta estratégia ({discardDetails.length})
+                Fornecedores eliminados pela consolidação ({discardDetails.length})
               </div>
               {discardDetails.map((d, i) => (
                 <div key={i} className="text-xs text-muted-foreground break-words">

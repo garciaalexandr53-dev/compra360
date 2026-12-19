@@ -127,7 +127,7 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     expect(screen.getByTestId("botao-enviar-pedidos")).not.toHaveTextContent("atualizados");
     await waitFor(() => expect(screen.getByText("Análise concluída")).toBeInTheDocument());
     expect(screen.queryByRole("progressbar", { name: "Processamento da análise" })).not.toBeInTheDocument();
-    expect(screen.getByText("2 produtos · 2 fornecedores analisados")).toBeInTheDocument();
+    expect(screen.getByText("2 produtos · 2 fornecedores convidados · 2 com preços válidos")).toBeInTheDocument();
   });
   it("oculta ajuste sem mudança, preserva o registro e atualiza o botão só após alteração real", async () => {
     abrir("rascunho", { reaberta: true, ajustes: { arroz: { quantidade: 2 } } });

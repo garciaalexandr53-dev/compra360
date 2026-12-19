@@ -73,6 +73,8 @@ export interface PullDetail {
 }
 
 export interface DiscardDetail {
+  /** Identificador do fornecedor eliminado; garante que cada um conte uma única vez. */
+  fornecedorId?: string;
   fornecedorNome: string;
   motivo?: string;
   itensRealocados?: number;
@@ -88,6 +90,8 @@ export interface CascadeResult {
   pullDetails: PullDetail[];
   discardDetails: DiscardDetail[];
   custoExtraTotal?: number;
+  /** Rodadas usadas na etapa de pedido mínimo da consolidação (diagnóstico). */
+  iteracoesPedidoMinimo?: number;
 }
 
 export interface Scenario {
@@ -473,7 +477,7 @@ function scenarioEconomiaInteligente(
  * Scenario 3: Consolidate — merge suppliers with few items into others 
  * when price difference is small (< threshold %)
  */
-function scenarioConsolidado(
+export function scenarioConsolidado(
   cotacaoProdutos: CpInfo[],
   priceMap: Record<string, ProductPrice[]>,
   fornecedorMap: Record<string, FornecedorInfo>,
@@ -548,6 +552,7 @@ function scenarioConsolidado(
         }
         droppedSuppliers.add(fId);
         discardDetails.push({
+          fornecedorId: fId,
           fornecedorNome: fornecedorMap[fId]?.nome || "?",
           motivo: "preço próximo dos demais — itens realocados",
           itensRealocados: moves.length,
@@ -560,7 +565,11 @@ function scenarioConsolidado(
 
   if (droppedSuppliers.size === 0) return null;
 
-  // Post-consolidation: handle minimums
+  // Pós-consolidação: pedido mínimo.
+  // Um fornecedor abaixo do mínimo só é eliminado quando TODOS os seus itens têm
+  // outro fornecedor ativo com preço. A realocação é planejada antes e aplicada de
+  // uma vez; se faltar destino para qualquer item, nada muda: ele segue ativo, com a
+  // pendência de mínimo sinalizada, e continua podendo receber itens de outros.
   changed = true;
   iterations = 0;
   while (changed && iterations < 20) {
@@ -576,28 +585,47 @@ function scenarioConsolidado(
       const f = fornecedorMap[fId];
       const minimo = f?.pedido_minimo || 0;
       if (minimo <= 0 || total >= minimo) continue;
-      droppedSuppliers.add(fId);
-      changed = true;
-      let realocados = 0;
-      for (const [cpId, a] of Object.entries(assignments)) {
-        if (a.fornecedorId !== fId) continue;
-        const prices = priceMap[cpId];
-        if (!prices) continue;
-        const next = prices.find((p) => !droppedSuppliers.has(p.fornecedorId));
-        if (next) {
-          registrarMove(cpId, fId, next.fornecedorId, a.preco, next.preco);
-          assignments[cpId] = { fornecedorId: next.fornecedorId, preco: next.preco };
-          realocados++;
-        }
+      if (droppedSuppliers.has(fId)) continue;
+
+      const itens = Object.entries(assignments).filter(([, a]) => a.fornecedorId === fId);
+      const moves: { cpId: string; newFId: string; newPreco: number; oldPreco: number }[] = [];
+      for (const [cpId, a] of itens) {
+        const next = (priceMap[cpId] || []).find(
+          (p) => p.fornecedorId !== fId && !droppedSuppliers.has(p.fornecedorId)
+        );
+        if (!next) break;
+        moves.push({ cpId, newFId: next.fornecedorId, newPreco: next.preco, oldPreco: a.preco });
       }
+      // Sem realocação completa: mantém este fornecedor e avalia os próximos.
+      if (itens.length === 0 || moves.length !== itens.length) continue;
+
+      for (const m of moves) {
+        registrarMove(m.cpId, fId, m.newFId, m.oldPreco, m.newPreco);
+        assignments[m.cpId] = { fornecedorId: m.newFId, preco: m.newPreco };
+      }
+      droppedSuppliers.add(fId);
       discardDetails.push({
+        fornecedorId: fId,
         fornecedorNome: f?.nome || "?",
         motivo: `não atingiu o pedido mínimo (R$ ${total.toFixed(2)} de R$ ${minimo.toFixed(2)})`,
-        itensRealocados: realocados,
+        itensRealocados: moves.length,
       });
+      // A distribuição mudou: reavalia todos na próxima rodada.
+      changed = true;
       break;
     }
   }
+  const iteracoesPedidoMinimo = iterations;
+
+  // Só conta como eliminado quem realmente ficou sem produtos, uma vez por fornecedor.
+  const comItens = new Set(Object.values(assignments).map((a) => a.fornecedorId));
+  const vistos = new Set<string>();
+  const descartesEfetivos = discardDetails.filter((d) => {
+    const id = d.fornecedorId || d.fornecedorNome;
+    if (comItens.has(id) || vistos.has(id)) return false;
+    vistos.add(id);
+    return true;
+  });
 
   const { suppliers, total, semPreco } = buildSupplierResult(assignments, cotacaoProdutos, fornecedorMap);
   const diff = total - baselineTotal;
@@ -618,11 +646,12 @@ function scenarioConsolidado(
       fornecedoresFinais: suppliers.length,
       fornecedoresBoostados: 0,
       itensPuxados: pullDetails.length,
-      fornecedoresDescartados: discardDetails.length,
+      fornecedoresDescartados: descartesEfetivos.length,
       boostDetails: [],
       pullDetails,
-      discardDetails,
+      discardDetails: descartesEfetivos,
       custoExtraTotal,
+      iteracoesPedidoMinimo,
     },
   };
 }
@@ -972,4 +1001,21 @@ export function aplicarRemanejos(scenario: Scenario, remanejos: MapaRemanejos, p
     diffVsBaseline: scenario.diffVsBaseline + (totalGeral - scenario.totalGeral),
     numFornecedores: fornecedores.length,
   };
+}
+
+/** Fornecedores convidados que cotaram ao menos um produto desta cotação com preço válido (> 0). */
+export function contarFornecedoresComPrecoValido(
+  fornecedores: { id: string }[],
+  cotacaoProdutos: { id: string }[],
+  precos: { cotacao_produto_id: string; fornecedor_id: string; preco: number | null }[]
+): number {
+  const convidados = new Set(fornecedores.map((f) => f.id));
+  const produtos = new Set(cotacaoProdutos.map((cp) => cp.id));
+  const comPreco = new Set<string>();
+  for (const p of precos) {
+    if (p.preco === null || !(Number(p.preco) > 0)) continue;
+    if (!convidados.has(p.fornecedor_id) || !produtos.has(p.cotacao_produto_id)) continue;
+    comPreco.add(p.fornecedor_id);
+  }
+  return comPreco.size;
 }

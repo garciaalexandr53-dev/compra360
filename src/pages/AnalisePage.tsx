@@ -16,7 +16,7 @@ import ReactMarkdown from "react-markdown";
 import NegociacaoModal from "@/components/analise/NegociacaoModal";
 import CelebracaoScreen from "@/components/analise/CelebracaoScreen";
 import SendOrdersModal from "@/components/dashboard/SendOrdersModal";
-import { generateScenarios, analyzeGaps, aplicarRemanejos, sugerirRemanejo, type Scenario, type ScenarioItem, type GapAnalysis } from "@/lib/scenarios";
+import { generateScenarios, analyzeGaps, aplicarRemanejos, sugerirRemanejo, contarFornecedoresComPrecoValido, type Scenario, type ScenarioItem, type GapAnalysis } from "@/lib/scenarios";
 import { destinosDosRemanejos, semRemanejosDaOrigem, type Remanejos } from "@/lib/remanejos";
 import { useRemanejos } from "@/hooks/useRemanejos";
 import RemanejarDialog from "@/components/analise/RemanejarDialog";
@@ -232,6 +232,12 @@ const AnalisePage = () => {
       return () => clearTimeout(t);
     }
   }, [hasPrecos, scenarios]);
+
+  // Convidados que realmente cotaram algum produto desta cotação (somente apresentação).
+  const fornecedoresComPreco = useMemo(
+    () => contarFornecedoresComPrecoValido(fornecedores, cotacaoProdutos as any[], precos as any[]),
+    [fornecedores, cotacaoProdutos, precos]
+  );
 
   // ---- AUTO MODE: pick best scenario ----
   const scenarioEconomia = scenarios?.find(s => s.id === "sem-minimo-abaixo") || scenarios?.find(s => s.id === "melhor-preco");
@@ -784,7 +790,7 @@ const AnalisePage = () => {
           body: JSON.stringify({
           messages: [{
             role: "user",
-            content: `Explique em português o que o sistema fez ao aplicar a estratégia "${scenario.nome}" nesta compra.\n\nDados do cenário:\n- Total: ${formatBRL(scenario.totalGeral)}\n- Fornecedores: ${scenario.numFornecedores}\n- Produtos: ${cotacaoProdutos.length}\n- Comparação com outras opções: ${comparisons || "Única opção disponível"}\n- Status pedidos mínimos: ${minAlert}\n\nO que o sistema realmente fez (cascade):\n- Fornecedores com quantidade ajustada (boost): ${scenario.cascadeResult?.fornecedoresBoostados ?? 0}\n- Itens redistribuídos (pull): ${scenario.cascadeResult?.itensPuxados ?? 0}\n- Fornecedores removidos (discard): ${scenario.cascadeResult?.fornecedoresDescartados ?? 0}\n- Fornecedores antes: ${scenario.cascadeResult?.fornecedoresIniciais ?? scenario.numFornecedores}\n- Fornecedores depois: ${scenario.cascadeResult?.fornecedoresFinais ?? scenario.numFornecedores}\n- Fornecedores fora e motivo: ${removidosDetalhe}\n- Itens realocados (origem → destino): ${realocadosDetalhe}\n- Custo extra total da realocação: ${custoExtraDetalhe}\n\nREGRAS ABSOLUTAS:\n- Descreva APENAS o que realmente aconteceu com base nos dados do cascade acima\n- Se fornecedoresDescartados for 0, NUNCA mencione eliminação de fornecedores\n- Se houver fornecedores fora, cite os nomes e o motivo exatamente como informado acima\n- Se fornecedoresBoostados > 0, explique que o sistema ajustou quantidades para atingir pedido mínimo\n- Nunca invente números ou ações que não ocorreram\n- Linguagem simples e direta para comprador de supermercado\n- Evite: "burocrático", "ínfima", "conformidade", "operacional", "otimização"\n- Máximo 3 linhas no parágrafo explicativo\n- Depois do parágrafo, pule uma linha e escreva exatamente 3 bullet points, cada um começando com ✅ ou ⚠️\n- Não use markdown headers (#)`
+            content: `Explique em português o que o sistema fez ao aplicar a estratégia "${scenario.nome}" nesta compra.\n\nDados do cenário:\n- Total: ${formatBRL(scenario.totalGeral)}\n- Fornecedores: ${scenario.numFornecedores}\n- Produtos: ${cotacaoProdutos.length}\n- Comparação com outras opções: ${comparisons || "Única opção disponível"}\n- Status pedidos mínimos: ${minAlert}\n\nO que o sistema realmente fez (cascade):\n- Fornecedores com quantidade ajustada (boost): ${scenario.cascadeResult?.fornecedoresBoostados ?? 0}\n- Itens redistribuídos (pull): ${scenario.cascadeResult?.itensPuxados ?? 0}\n- Fornecedores removidos (discard): ${scenario.cascadeResult?.fornecedoresDescartados ?? 0}\n- Fornecedores antes: ${scenario.cascadeResult?.fornecedoresIniciais ?? scenario.numFornecedores}\n- Fornecedores depois: ${scenario.cascadeResult?.fornecedoresFinais ?? scenario.numFornecedores}\n- Fornecedores eliminados pela consolidação (todos os itens realocados) e motivo: ${removidosDetalhe}\n- Itens realocados (origem → destino): ${realocadosDetalhe}\n- Custo extra total da realocação: ${custoExtraDetalhe}\n\nREGRAS ABSOLUTAS:\n- Descreva APENAS o que realmente aconteceu com base nos dados do cascade acima\n- Se fornecedoresDescartados for 0, NUNCA mencione eliminação de fornecedores\n- Se houver fornecedores eliminados pela consolidação, cite os nomes e o motivo exatamente como informado acima\n- Se fornecedoresBoostados > 0, explique que o sistema ajustou quantidades para atingir pedido mínimo\n- Nunca invente números ou ações que não ocorreram\n- Linguagem simples e direta para comprador de supermercado\n- Evite: "burocrático", "ínfima", "conformidade", "operacional", "otimização"\n- Máximo 3 linhas no parágrafo explicativo\n- Depois do parágrafo, pule uma linha e escreva exatamente 3 bullet points, cada um começando com ✅ ou ⚠️\n- Não use markdown headers (#)`
           }],
           }),
         }
@@ -972,7 +978,7 @@ const AnalisePage = () => {
             <p className="mt-1 text-right text-[10px] text-muted-foreground">{economiaAtiva.itensSemMedia} {economiaAtiva.itensSemMedia === 1 ? "item sem preço médio, fora do cálculo" : "itens sem preço médio, fora do cálculo"}</p>
           )}
           <p className="mt-2 text-xs text-muted-foreground">
-            {cotacaoProdutos.length} {cotacaoProdutos.length === 1 ? "produto" : "produtos"} · {fornecedores.length} {fornecedores.length === 1 ? "fornecedor analisado" : "fornecedores analisados"}
+            {cotacaoProdutos.length} {cotacaoProdutos.length === 1 ? "produto" : "produtos"} · {fornecedores.length} {fornecedores.length === 1 ? "fornecedor convidado" : "fornecedores convidados"} · {fornecedoresComPreco} {fornecedoresComPreco === 1 ? "com preço válido" : "com preços válidos"}
           </p>
 
           {progressValue < 100 && (
