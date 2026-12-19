@@ -42,6 +42,7 @@ import {
   type InsightRow,
 } from "@/lib/historicoInsights";
 import type { Tables } from "@/integrations/supabase/types";
+import InsightsProdutos from "@/components/historico/InsightsProdutos";
 import EconomiaAcumuladaCard from "@/components/historico/EconomiaAcumuladaCard";
 import { calcularEconomiaAcumulada, carregarPedidosEnviados, dataReferenciaCotacao, pedidosEnviadosValidos } from "@/lib/economiaAcumulada";
 import {
@@ -409,6 +410,7 @@ const HistoricoPage = () => {
   const [customStart, setCustomStart] = useState<Date | undefined>();
   const [customEnd, setCustomEnd] = useState<Date | undefined>();
   // Insights tab uses its own filters (independent of "Por Cotação")
+  const [rankingExpandido, setRankingExpandido] = useState(false);
   const [insightsPeriod, setInsightsPeriod] = useState<PeriodFilter>(DEFAULT_PERIOD);
   const [insightsCustomStart, setInsightsCustomStart] = useState<Date | undefined>();
   const [insightsCustomEnd, setInsightsCustomEnd] = useState<Date | undefined>();
@@ -1831,45 +1833,42 @@ const HistoricoPage = () => {
                 erro={!!pedidosEnviadosError}
               />
 
-              {/* KPI cards */}
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-3">
-                <div className="col-span-2 md:col-span-1 bg-card border rounded-xl p-3 shadow-sm">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-muted-foreground tracking-wide">
-                    <DollarSign className="h-3 w-3" /> Total no período
-                  </div>
-                  <div className="text-base md:text-lg font-bold text-primary mt-1 break-words" data-testid="kpi-total-periodo">
+              {/* Indicadores de compra e de preços, sem alterar os valores calculados. */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2" data-testid="insights-indicadores">
+                <div className="min-w-0 bg-card border rounded-xl p-3 shadow-sm">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><DollarSign className="h-3.5 w-3.5 shrink-0" /> Total no período</div>
+                  <div className="text-base sm:text-lg font-bold text-primary mt-1 break-words tabular-nums" data-testid="kpi-total-periodo">
                     {kpis.cotacoesComPedido > 0 ? formatBRL(kpis.totalGeral) : SEM_PEDIDO_ENVIADO}
                   </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5" data-testid="kpi-ticket-medio">
+                  <div className="text-[11px] text-muted-foreground mt-1">Pedidos enviados</div>
+                </div>
+                <div className="min-w-0 bg-card border rounded-xl p-3 shadow-sm">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><BarChart3 className="h-3.5 w-3.5 shrink-0" /> Ticket médio</div>
+                  <div className="text-base sm:text-lg font-bold mt-1 break-words tabular-nums" data-testid="kpi-ticket-medio">
+                    {kpis.ticketMedio != null ? formatBRL(kpis.ticketMedio) : SEM_PEDIDO_ENVIADO}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-1">
                     {kpis.ticketMedio != null
-                      ? `Ticket médio: ${formatBRL(kpis.ticketMedio)} · ${kpis.cotacoesComPedido} ${kpis.cotacoesComPedido === 1 ? "cotação com pedido enviado" : "cotações com pedido enviado"}`
+                      ? `${kpis.cotacoesComPedido} ${kpis.cotacoesComPedido === 1 ? "cotação com pedido enviado" : "cotações com pedido enviado"}`
                       : "Nenhuma cotação com pedido enviado no período"}
                   </div>
                 </div>
-                <div className="bg-card border rounded-xl p-3 shadow-sm">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-muted-foreground tracking-wide">
-                    <Package className="h-3 w-3" /> Produtos únicos
-                  </div>
-                  <div className="text-base md:text-lg font-bold text-foreground mt-1">
-                    {kpis.produtosUnicos}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">cotados no período</div>
+                <div className="min-w-0 bg-card border rounded-xl p-3 shadow-sm">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Package className="h-3.5 w-3.5 shrink-0" /> Produtos únicos</div>
+                  <div className="text-base sm:text-lg font-bold mt-1 tabular-nums">{kpis.produtosUnicos}</div>
+                  <div className="text-[11px] text-muted-foreground mt-1">cotados no período</div>
                 </div>
-                <div className="bg-card border rounded-xl p-3 shadow-sm">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-muted-foreground tracking-wide">
-                    <Users className="h-3 w-3" /> Fornecedores
-                  </div>
-                  <div className="text-base md:text-lg font-bold text-foreground mt-1">
-                    {kpis.fornecedoresUnicos}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">com menor preço em pelo menos 1 item</div>
+                <div className="min-w-0 bg-card border rounded-xl p-3 shadow-sm">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5 shrink-0" /> Fornecedores</div>
+                  <div className="text-base sm:text-lg font-bold mt-1 tabular-nums">{kpis.fornecedoresUnicos}</div>
+                  <div className="text-[11px] text-muted-foreground mt-1">com menor preço em pelo menos 1 item</div>
                 </div>
               </div>
 
               {/* Ranking de fornecedores */}
               <TooltipProvider delayDuration={150}>
               <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
-                <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center gap-2">
+                <div className="px-3 py-2.5 border-b bg-muted/30 flex flex-wrap items-center gap-2">
                   <Trophy className="h-4 w-4 text-primary" />
                   <h2 className="text-sm font-bold">Ranking de fornecedores</h2>
                   <Tooltip>
@@ -1895,7 +1894,7 @@ const HistoricoPage = () => {
                     Sem pedidos enviados nem preços cotados no período.
                   </div>
                 ) : (
-                  <>
+                  <div id="insights-ranking-lista">
                     {/* Desktop */}
                     <div className="hidden md:block">
                       <table className="w-full text-sm">
@@ -1910,14 +1909,14 @@ const HistoricoPage = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {fornecedorRanking.slice(0, 20).map((f, idx) => (
+                          {fornecedorRanking.slice(0, rankingExpandido ? fornecedorRanking.length : 5).map((f, idx) => (
                             <tr key={f.nome} className="border-t hover:bg-muted/20">
                               <td className="px-3 py-2 text-muted-foreground font-mono text-xs">
                                 {idx + 1}
                               </td>
                               <td className="px-3 py-2 font-medium">
                                 <span className="inline-flex items-center gap-1.5">
-                                  {idx === 0 && <Trophy className="h-3.5 w-3.5 text-yellow-500" />}
+                                  {idx === 0 && <Trophy className="h-3.5 w-3.5 text-primary" />}
                                   {f.nome}
                                 </span>
                               </td>
@@ -1936,7 +1935,7 @@ const HistoricoPage = () => {
                     </div>
                     {/* Mobile */}
                     <div className="md:hidden divide-y">
-                      {fornecedorRanking.slice(0, 20).map((f, idx) => (
+                      {fornecedorRanking.slice(0, rankingExpandido ? fornecedorRanking.length : 5).map((f, idx) => (
                         <div key={f.nome} className="px-3 py-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
@@ -1944,8 +1943,8 @@ const HistoricoPage = () => {
                                 <span className="text-[11px] text-muted-foreground font-mono w-5">
                                   {idx + 1}
                                 </span>
-                                {idx === 0 && <Trophy className="h-3.5 w-3.5 text-yellow-500 shrink-0" />}
-                                <span className="text-sm font-semibold truncate">{f.nome}</span>
+                                {idx === 0 && <Trophy className="h-3.5 w-3.5 text-primary shrink-0" />}
+                                <span className="text-sm font-semibold break-words">{f.nome}</span>
                               </div>
                               <div className="text-[10px] text-muted-foreground ml-6">
                                 {f.itensCotados > 0 || f.vitorias > 0 ? (
@@ -1969,154 +1968,19 @@ const HistoricoPage = () => {
                         </div>
                       ))}
                     </div>
-                  </>
+                    {fornecedorRanking.length > 5 && (
+                      <div className="border-t p-2">
+                        <Button variant="ghost" className="w-full text-primary gap-2" aria-expanded={rankingExpandido} aria-controls="insights-ranking-lista" onClick={() => setRankingExpandido(!rankingExpandido)}>
+                          {rankingExpandido ? "Recolher fornecedores" : `Ver mais fornecedores (${fornecedorRanking.length - 5})`}
+                          {rankingExpandido ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 
-              {/* Variação de preço por produto */}
-              <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
-                <div className="px-4 py-2.5 border-b bg-muted/30 flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-primary" />
-                  <h2 className="text-sm font-bold">Variação de preço por produto</h2>
-                  <span className="text-[11px] text-muted-foreground ml-auto">
-                    Maior variação primeiro
-                  </span>
-                </div>
-                {produtoVariacao.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-muted-foreground">
-                    Sem dados suficientes.
-                  </div>
-                ) : (
-                  <>
-                    {/* Desktop */}
-                    <div className="hidden md:block">
-                      <table className="w-full text-sm">
-                        <thead className="bg-muted/40 text-xs text-muted-foreground">
-                          <tr>
-                            <th className="px-3 py-2 text-left font-semibold">Produto</th>
-                            <th className="px-3 py-2 text-center font-semibold">Amostras</th>
-                            <th className="px-3 py-2 text-right font-semibold">Mín</th>
-                            <th className="px-3 py-2 text-right font-semibold">Médio</th>
-                            <th className="px-3 py-2 text-right font-semibold">Máx</th>
-                            <th className="px-3 py-2 text-right font-semibold">Variação</th>
-                            <th className="px-3 py-2 text-right font-semibold">Último</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {produtoVariacao.slice(0, 30).map((p) => {
-                            const high = (p.variacaoPct ?? 0) >= 30;
-                            const single = p.amostras < 2;
-                            if (single) {
-                              return (
-                                <tr key={p.produto} className="border-t hover:bg-muted/20">
-                                  <td className="px-3 py-2">
-                                    <div className="font-medium">{p.produto}</div>
-                                    <div className="text-[10px] text-muted-foreground">{p.embalagem}</div>
-                                  </td>
-                                  <td className="px-3 py-2 text-center text-muted-foreground">{p.amostras}</td>
-                                  <td colSpan={4} className="px-3 py-2 text-xs italic text-muted-foreground">
-                                    Apenas 1 cotação — sem variação disponível
-                                  </td>
-                                  <td className="px-3 py-2 text-right">
-                                    <div className="font-mono text-xs">{formatBRL(p.ultimoPreco)}</div>
-                                    <div className="text-[10px] text-muted-foreground truncate max-w-[120px]">
-                                      {p.ultimoFornecedor}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            }
-                            return (
-                              <tr key={p.produto} className="border-t hover:bg-muted/20">
-                                <td className="px-3 py-2">
-                                  <div className="font-medium">{p.produto}</div>
-                                  <div className="text-[10px] text-muted-foreground">{p.embalagem}</div>
-                                </td>
-                                <td className="px-3 py-2 text-center text-muted-foreground">{p.amostras}</td>
-                                <td className="px-3 py-2 text-right font-mono text-green-700 dark:text-green-400">
-                                  {formatBRL(p.precoMin)}
-                                </td>
-                                <td className="px-3 py-2 text-right font-mono text-muted-foreground">
-                                  {formatBRL(p.precoMedio)}
-                                </td>
-                                <td className="px-3 py-2 text-right font-mono text-red-600 dark:text-red-400">
-                                  {formatBRL(p.precoMax)}
-                                </td>
-                                <td className={`px-3 py-2 text-right font-mono font-semibold ${
-                                  high ? "text-red-600 dark:text-red-400" : "text-foreground"
-                                }`}>
-                                  {p.variacaoPct != null ? `${p.variacaoPct.toFixed(1)}%` : "—"}
-                                </td>
-                                <td className="px-3 py-2 text-right">
-                                  <div className="font-mono text-xs">{formatBRL(p.ultimoPreco)}</div>
-                                  <div className="text-[10px] text-muted-foreground truncate max-w-[120px]">
-                                    {p.ultimoFornecedor}
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                    {/* Mobile */}
-                    <div className="md:hidden divide-y">
-                      {produtoVariacao.slice(0, 30).map((p) => {
-                        const high = (p.variacaoPct ?? 0) >= 30;
-                        const single = p.amostras < 2;
-                        return (
-                          <div key={p.produto} className="px-3 py-2.5">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 flex-1">
-                                <div className="font-semibold text-sm truncate">{p.produto}</div>
-                                <div className="text-[10px] text-muted-foreground">
-                                  {p.embalagem} · {p.amostras} amostra(s)
-                                </div>
-                              </div>
-                              {!single && (
-                                <div className={`text-xs font-mono font-bold shrink-0 ${
-                                  high ? "text-red-600 dark:text-red-400" : "text-foreground"
-                                }`}>
-                                  {p.variacaoPct != null ? `${p.variacaoPct.toFixed(0)}%` : "—"}
-                                </div>
-                              )}
-                            </div>
-                            {single ? (
-                              <div className="mt-2 text-[11px] italic text-muted-foreground">
-                                Apenas 1 cotação — sem variação disponível
-                              </div>
-                            ) : (
-                              <div className="grid grid-cols-3 gap-1 mt-2 text-[10px]">
-                                <div className="bg-green-500/10 rounded px-1.5 py-1">
-                                  <div className="text-green-700 dark:text-green-400 font-mono font-semibold">
-                                    {formatBRL(p.precoMin)}
-                                  </div>
-                                  <div className="text-muted-foreground">Mín</div>
-                                </div>
-                                <div className="bg-muted/30 rounded px-1.5 py-1">
-                                  <div className="text-foreground font-mono font-semibold">
-                                    {formatBRL(p.precoMedio)}
-                                  </div>
-                                  <div className="text-muted-foreground">Médio</div>
-                                </div>
-                                <div className="bg-red-500/10 rounded px-1.5 py-1">
-                                  <div className="text-red-600 dark:text-red-400 font-mono font-semibold">
-                                    {formatBRL(p.precoMax)}
-                                  </div>
-                                  <div className="text-muted-foreground">Máx</div>
-                                </div>
-                              </div>
-                            )}
-                            <div className="text-[10px] text-muted-foreground mt-1.5 truncate">
-                              Último: {formatBRL(p.ultimoPreco)} · {p.ultimoFornecedor}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-              </div>
+              <InsightsProdutos produtos={produtoVariacao} />
               </TooltipProvider>
             </>
           )}

@@ -184,3 +184,8 @@
 - [x] Etapa B (app): conclusão transacional nos quatro pontos de finalização; Compra finalizada, Painel, Insights e cartão de teste leem o registro congelado quando válido e identificam o valor calculado na hora. Não publicado.
 - [ ] Compras antigas: preenchimento "reconstruído" — autorização separada.
 - [x] Totais históricos: lista, detalhes, Insights, ranking e exportações só com pedidos enviados (`src/lib/comprasHistorico.ts`); validação em `scripts/totais-historico/`. Não publicado.
+
+## Apresentação dos Insights
+- [x] Compactar os quatro indicadores, preservando Economia acumulada e os filtros.
+- [x] Mostrar cinco fornecedores/produtos, expansão completa e seção recolhida sem comparativo.
+- [x] Validar celular/computador, claro/escuro e testes, sem publicar (8 cenários simulados, 804 testes aprovados e 6 ignorados).
