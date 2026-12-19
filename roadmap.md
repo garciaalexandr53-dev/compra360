@@ -179,7 +179,6 @@
 - [x] Etapa A: card nos Insights e cartão de teste com a conta compartilhada, sem banco.
 - [x] Etapa B (preparação): migração, reversão e testes em banco isolado em `scripts/etapa-b/`; paridade exata com o app.
 - [x] Etapa B (ajuste final): envio após a finalização não recalcula; registro deixa de ser vigente e a compra é calculada na hora. Reversão não destrutiva (`reversao.sql`) e `reativacao.sql`.
-- [ ] Etapa B (produção): aplicar a migração — aguarda a aprovação final do dono.
 - [x] Etapa B (revisão de segurança): `search_path` vazio, só os dois disparos como SECURITY DEFINER, conferência final na migração, `finalizar_cotacao` confere o resultado, leitura segue o acesso a cotações e lojas, reativação compara a composição dos pedidos.
 - [ ] Etapa B (produção): aplicar `scripts/etapa-b/migracao.sql` — aguarda aprovação final do dono e conferência do backup do dia.
 - [ ] Etapa B (app): ler os registros nos Insights e no cartão de teste, identificar "calculada na hora" e adotar `finalizar_cotacao` — depende da migração.
