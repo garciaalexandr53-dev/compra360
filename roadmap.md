@@ -90,3 +90,8 @@
 - [x] Consolidar status, economia e ação prioritária, preservando atalhos e revisão.
 - [x] Validar estados não revisado, revisado e reaberto no celular e computador, sem gravações nem envios.
 - [x] Conferir compilação e testes, sem publicar.
+
+## Visual dos Estados 1 e 2 do Painel
+- [x] Integrar orientações, seleção de loja e opções em seções compactas, preservando fluxos e planos.
+- [x] Validar uma/múltiplas lojas, faltantes, cotação ativa e planos no celular e computador com dados isolados.
+- [x] Conferir compilação e suíte, sem publicar ou alterar dados reais.

@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { ClipboardList, FileSpreadsheet, Pencil, Send, Users, Eye, Trophy, RefreshCw, Smartphone, CheckCircle2, Clock, Target, Lightbulb, MessageCircle, X, UserPlus, Store, ArrowRight, Rocket, PlusCircle, Table2 } from "lucide-react";
+import { ClipboardList, FileSpreadsheet, Pencil, Send, Users, Eye, Trophy, RefreshCw, Smartphone, CheckCircle2, Clock, Target, Lightbulb, MessageCircle, X, UserPlus, Store, ArrowRight, ChevronDown, PlusCircle, Table2 } from "lucide-react";
 import { estadoCotacaoReaberta } from "@/lib/cotacaoReaberta";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
@@ -815,12 +815,13 @@ const DashboardPage = () => {
   const ActionButtons = () => (
     <div className="space-y-2">
       {itensFaltantes > 0 && (
-        <Button variant="outline" className="w-full justify-start gap-3 h-12" onClick={() => navigate("/funcionarios")}>
+        <Button variant="outline" className="w-full justify-start gap-3 h-auto min-h-16 py-3 px-3 whitespace-normal border-primary/30 bg-primary/5 hover:bg-primary/10" onClick={() => navigate("/funcionarios")}>
           <ClipboardList className="h-5 w-5 text-primary" />
-          <div className="text-left"><div className="text-sm font-semibold">Importar itens faltantes</div><div className="text-xs text-muted-foreground">{itensFaltantes} item(ns) pendente(s)</div></div>
+          <div className="text-left flex-1 min-w-0"><div className="text-sm font-semibold">Importar itens faltantes</div><div className="text-xs font-medium text-primary">{itensFaltantes} {itensFaltantes === 1 ? "item pendente" : "itens pendentes"}</div><div className="text-xs text-muted-foreground mt-1">Produtos solicitados pela sua equipe.</div></div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-primary" />
         </Button>
       )}
-      <Button variant="outline" className="w-full justify-start gap-3 h-12" disabled={erpStarting} onClick={async () => {
+      <Button variant="outline" className="w-full justify-start gap-3 h-auto min-h-16 py-3 px-3 whitespace-normal" disabled={erpStarting} onClick={async () => {
         if (!checkPlan("business", "Importação do ERP")) return;
         setErpStarting(true);
         try {
@@ -857,11 +858,13 @@ const DashboardPage = () => {
         }
       }}>
         <FileSpreadsheet className="h-5 w-5 text-primary" />
-        <div className="text-left"><div className="text-sm font-semibold">Importar do ERP</div><div className="text-xs text-muted-foreground">Planilha Excel/CSV</div></div>
+        <div className="text-left flex-1 min-w-0"><div className="text-sm font-semibold">Importar do ERP</div><div className="text-xs text-muted-foreground">Planilha Excel ou CSV</div></div>
+        <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
       </Button>
-      <Button variant="outline" className="w-full justify-start gap-3 h-12" onClick={() => navigate("/add-produtos")}>
+      <Button variant="outline" className="w-full justify-start gap-3 h-auto min-h-16 py-3 px-3 whitespace-normal" onClick={() => navigate("/add-produtos")}>
         <Pencil className="h-5 w-5 text-primary" />
-        <div className="text-left"><div className="text-sm font-semibold">Montar manualmente</div><div className="text-xs text-muted-foreground">Adicionar produtos um a um</div></div>
+        <div className="text-left flex-1 min-w-0"><div className="text-sm font-semibold">Montar manualmente</div><div className="text-xs text-muted-foreground">Adicionar produtos individualmente</div></div>
+        <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
       </Button>
     </div>
   );
@@ -878,119 +881,103 @@ const DashboardPage = () => {
       <FornecedoresLojaBanner />
       <AppFuncionariosDiscoveryCard />
       <ItensCarregadosBanner cotacaoId={cotacaoAtiva?.id ?? null} />
-      {!showConclusao && state !== 5 && <CockpitCard acao={cockpitAcao} />}
+      {!showConclusao && state !== 1 && state !== 2 && state !== 5 && <CockpitCard acao={cockpitAcao} />}
       <div className="animate-fade-in">
 
 
-        {/* ── STATE 1: No active quote — guided flow ── */}
-        {state === 1 && (
-          <div className="space-y-5">
-            {/* Step indicator */}
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                <Rocket className="h-5 w-5 text-primary" />
-              </div>
-              <div>
-                <h1 className="text-fluid-title font-bold text-foreground">Vamos começar uma nova cotação!</h1>
-                <p className="text-sm text-muted-foreground mt-0.5">Siga os passos abaixo</p>
-              </div>
+        {/* ── STATES 1 & 2: Guided product setup ── */}
+        {(state === 1 || state === 2) && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-fluid-title font-bold text-foreground">{state === 1 ? "Nova cotação" : "Cotação atual"}</h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                {state === 2
+                  ? "Sua cotação está sem produtos. Adicione os itens que você quer cotar."
+                  : lojas.length > 1
+                    ? "Selecione a loja e monte sua lista de compras."
+                    : "Monte sua lista de produtos para pedir preço aos fornecedores."}
+              </p>
+              {lojas.length === 1 && lojaAtiva && (
+                <p className="flex items-center gap-2 text-xs text-muted-foreground mt-2">
+                  <Store className="h-3.5 w-3.5 shrink-0" /> {formatNomeLoja(lojaAtiva.nome)}
+                </p>
+              )}
             </div>
 
-            {/* Step 1: Store selection (collapsed by default) */}
             {lojas.length > 1 && (
-              <Card className="border-l-4 border-l-primary">
+              <Card>
                 <CardContent className="p-4 space-y-3">
+                  <h2 className="text-sm font-semibold text-foreground">Loja da compra</h2>
                   <button
                     onClick={() => setLojaStepOpen(!lojaStepOpen)}
-                    className="flex items-center gap-2 w-full text-left"
+                    aria-expanded={lojaStepOpen}
+                    aria-controls="lojas-da-compra"
+                    className="flex items-center gap-3 w-full rounded-lg border border-border p-3 text-left"
                   >
-                    <div className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">1</div>
-                    <div className="flex flex-col min-w-0 flex-1">
-                      <span className="text-sm font-semibold text-foreground">Selecionar loja</span>
-                      {!lojaStepOpen && !lojaConfirmed && (
-                        <span className="text-xs text-muted-foreground">Escolha a loja para esta cotação</span>
-                      )}
-                      {!lojaStepOpen && lojaConfirmed && lojaAtiva && (
-                        <span className="text-xs text-muted-foreground truncate">{formatNomeLoja(lojaAtiva.nome)}</span>
-                      )}
-                    </div>
-                    {lojaConfirmed && <CheckCircle2 className="h-4 w-4 text-green-500 ml-auto shrink-0" />}
-                    <ArrowRight className={`h-4 w-4 text-muted-foreground ml-auto shrink-0 transition-transform duration-300 ${lojaStepOpen ? "rotate-90" : ""}`} />
+                    <Store className="h-4 w-4 text-primary shrink-0" />
+                    <span className="text-sm font-medium text-foreground flex-1 min-w-0 break-words">
+                      {lojaAtiva ? formatNomeLoja(lojaAtiva.nome) : "Escolha a loja para esta cotação"}
+                    </span>
+                    <ChevronDown className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform ${lojaStepOpen ? "rotate-180" : ""}`} />
                   </button>
-                  <div
-                    className={`grid transition-all duration-300 ease-in-out ${
-                      lojaStepOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <div className="grid gap-2 pt-1">
-                        {lojas.map((loja) => (
-                          <button
-                            key={loja.id}
-                            onClick={() => { setLojaAtivaId(loja.id); setLojaConfirmed(true); setLojaStepOpen(false); }}
-                            className={`flex items-center gap-3 w-full rounded-lg border-2 px-3 py-2.5 text-left text-sm transition-all ${
-                              lojaConfirmed && lojaAtiva?.id === loja.id
-                                ? "border-primary bg-primary/5 font-semibold text-foreground"
-                                : "border-border hover:border-primary/40 text-muted-foreground"
-                            }`}
-                          >
-                            <Store className="h-4 w-4 shrink-0" />
-                            <span className="truncate">{formatNomeLoja(loja.nome)}</span>
-                            {lojaConfirmed && lojaAtiva?.id === loja.id && <CheckCircle2 className="h-4 w-4 text-primary ml-auto shrink-0" />}
-                          </button>
-                        ))}
-                      </div>
+                  {lojaStepOpen && (
+                    <div id="lojas-da-compra" className="grid gap-2">
+                      {lojas.map((loja) => (
+                        <button
+                          key={loja.id}
+                          onClick={() => { setLojaAtivaId(loja.id); setLojaConfirmed(true); setLojaStepOpen(false); }}
+                          aria-pressed={lojaAtiva?.id === loja.id}
+                          className={`flex items-center gap-3 w-full rounded-lg border px-3 py-3 text-left text-sm transition-colors ${
+                            lojaAtiva?.id === loja.id
+                              ? "border-primary bg-primary/5 font-semibold text-foreground"
+                              : "border-border hover:border-primary/40 text-muted-foreground"
+                          }`}
+                        >
+                          <Store className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 min-w-0 break-words">{formatNomeLoja(loja.nome)}</span>
+                          {lojaAtiva?.id === loja.id && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
+                        </button>
+                      ))}
                     </div>
-                  </div>
+                  )}
                 </CardContent>
               </Card>
             )}
 
-            {/* Step 2: Import options */}
-            <Card className="border-l-4 border-l-primary/60">
+            <Card>
               <CardContent className="p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <div className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${
-                    lojas.length > 1 ? "bg-primary/80 text-primary-foreground" : "bg-primary text-primary-foreground"
-                  }`}>{lojas.length > 1 ? "2" : "1"}</div>
-                  <span className="text-sm font-semibold text-foreground">Adicionar produtos</span>
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">Adicionar produtos</h2>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {state === 1 && ehPrimeiraCotacaoComFornecedores({ totalFornecedores: allFornecedores.length, temCotacaoAnterior: !!lastCotacao, itensFaltantes })
+                      ? "Fornecedores prontos! Adicione 2 ou 3 itens manualmente ou importe sua lista do ERP para a primeira cotação."
+                      : "Escolha como deseja montar sua lista de produtos."}
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground">Escolha como deseja montar sua lista de produtos</p>
                 <ActionButtons />
               </CardContent>
             </Card>
 
-            {lastCotacao && (
-              <Card className="mt-2 border-dashed">
-                <CardContent className="p-3 space-y-2">
-                  <div className="flex items-center gap-3">
-                    <Clock className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <div className="text-xs text-muted-foreground">
-                      Última cotação: <span className="font-semibold text-foreground">{lastCotacao.nome}</span>
-                      {lastCotacao.finalizada_at && <> · {format(new Date(lastCotacao.finalizada_at), "dd/MM/yyyy")}</>}
-                    </div>
+            {state === 1 && lastCotacao && (
+              <Card>
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <Clock className="h-4 w-4 text-muted-foreground shrink-0" /> Última cotação
+                    </h2>
+                    {lastCotacao.finalizada_at && (
+                      <span className="text-xs text-muted-foreground shrink-0">{format(new Date(lastCotacao.finalizada_at), "dd/MM/yyyy")}</span>
+                    )}
                   </div>
                   {lastCotacao.status === "finalizada" && (
-                    <Button variant="outline" size="sm" className="w-full gap-2 text-xs" onClick={reopenCotacao}>
-                      <RefreshCw className="h-3.5 w-3.5" /> Reabrir cotação para ajustes
+                    <Button variant="outline" className="w-full gap-2 h-auto min-h-11 py-3 whitespace-normal text-sm" onClick={reopenCotacao}>
+                      <RefreshCw className="h-4 w-4 shrink-0 text-primary" /> Reabrir cotação para ajustes
                     </Button>
                   )}
                 </CardContent>
               </Card>
             )}
-          </div>
-        )}
-
-        {/* ── STATE 2: Active quote, no products ── */}
-        {state === 2 && (
-          <div className="space-y-5">
-            <div>
-              <Badge variant="secondary" className="mb-2 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800">🟡 Cotação em andamento</Badge>
-              <h1 className="text-fluid-title font-bold text-foreground">Adicione os produtos à cotação</h1>
-              <p className="text-sm text-muted-foreground mt-1">A lista está vazia. Importe ou adicione manualmente.</p>
-            </div>
-            <ActionButtons />
-            <DashboardProgress currentStep={1} />
+            {state === 2 && <DashboardProgress currentStep={1} />}
           </div>
         )}
 
