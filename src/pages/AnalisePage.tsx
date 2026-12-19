@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Printer, FileText, MessageSquare, ChevronDown, Smartphone, ArrowLeft, Zap, SlidersHorizontal, TrendingUp, Sparkles, RefreshCw, AlertTriangle, Check, ArrowRightLeft } from "lucide-react";
+import { Loader2, CheckCircle2, Printer, FileText, MessageSquare, ChevronDown, Smartphone, ArrowLeft, Zap, SlidersHorizontal, TrendingUp, Sparkles, RefreshCw, AlertTriangle, Check, ArrowRightLeft, Send } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import NegociacaoModal from "@/components/analise/NegociacaoModal";
 import CelebracaoScreen from "@/components/analise/CelebracaoScreen";
@@ -33,6 +33,7 @@ import PainelMovimentacoes from "@/components/analise/PainelMovimentacoes";
 import { formatNomeLoja } from "@/lib/masks";
 import { salvarPedidoEnviado, cabecalhoAtualizado } from "@/lib/pedidoItens";
 import { buildMensagemPedido } from "@/lib/mensagemPedido";
+import { textoBotaoEnvioCotacao } from "@/lib/cotacaoReaberta";
 
 type Fornecedor = Tables<"fornecedores">;
 
@@ -221,6 +222,7 @@ const AnalisePage = () => {
     setRemanejarGap(null);
     setGapResolutions({});
     setOrdersOpen(false);
+    setProgressValue(0);
   }, [cotacaoAtiva?.id]);
 
   // Animate progress bar on load
@@ -459,6 +461,7 @@ const AnalisePage = () => {
 
   const fornecedoresComPedido = activeOrders.filter(o => o.items.length > 0);
   const totalGeral = fornecedoresComPedido.reduce((s, o) => s + o.total, 0);
+  const pendenciasPedidoMinimo = fornecedoresComPedido.filter(o => !o.minimoOk).length;
 
   // ---- Gap handlers ----
   const applyGapAjuste = async (gap: GapAnalysis) => {
@@ -662,7 +665,16 @@ const AnalisePage = () => {
   };
 
   const itensAntesDosAjustes = scenarioBase ? aplicarRemanejos(scenarioBase, mapaDestinos, precos).fornecedores.flatMap(f => f.items) : [];
-  const ajustesVisiveis = itensAntesDosAjustes.filter(i => fechamento.ajustes[i.cpId]);
+  const ajustesVisiveis = itensAntesDosAjustes.filter(i => {
+    const ajuste = fechamento.ajustes[i.cpId];
+    if (!ajuste) return false;
+    if (ajuste.excluido) return true;
+    return ajuste.quantidade !== undefined && Math.abs(ajuste.quantidade - i.quantidade) > 0.000001;
+  });
+  const textoBotaoEnvio = textoBotaoEnvioCotacao(
+    cotacaoAtiva,
+    ajustesVisiveis.length > 0 || Object.keys(remanejos).length > 0 || (fechamento.estrategiaId !== null && !fechamento.aplicada),
+  );
   const desfazerAjuste = async (item: ScenarioItem) => {
     if (alteracaoBloqueada) return;
     setSalvandoQuantidade(true);
@@ -866,10 +878,12 @@ const AnalisePage = () => {
   });
   // Auto-select first if none selected
   const effectiveSelectedId = activeScenarioId || allScenarioCards[0]?.scenario.id;
+  const nomeEstrategiaSelecionada = allScenarioCards.find(c => c.scenario.id === effectiveSelectedId)?.displayName || selectedScenario?.nome || "Estratégia selecionada";
+  const mostrarResumoEnvio = !!selectedScenario && fornecedoresComPedido.length > 0;
 
   // ---- RENDER ----
   return (
-    <div className="pb-[calc(env(safe-area-inset-bottom,0px)+140px)]">
+    <div className={mostrarResumoEnvio ? "pb-[calc(env(safe-area-inset-bottom,0px)+230px)]" : "pb-[calc(env(safe-area-inset-bottom,0px)+140px)]"}>
       {/* 1. HEADER (sticky) */}
       <div className="sticky top-0 z-40 bg-background/95 backdrop-blur-md border-b px-4 py-3">
         <div className="flex items-center">
@@ -910,60 +924,63 @@ const AnalisePage = () => {
           </div>
         )}
 
-        {/* 3. CARD DE TOTAIS */}
-        <div className="bg-card border rounded-xl p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">💰 Total da compra</div>
-              <div className="text-2xl font-extrabold font-mono text-foreground mt-0.5">
+        {/* 3. RESUMO DA ANÁLISE */}
+        <section aria-label="Resumo da análise" className="rounded-xl border bg-card p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-3 border-b pb-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Loja</p>
+              <p className="truncate text-sm font-semibold text-foreground">{lojaAtiva ? formatNomeLoja(lojaAtiva.nome) : "Loja ativa"}</p>
+            </div>
+            {progressValue >= 100 ? (
+              <span role="status" className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[hsl(var(--success)/0.1)] px-2.5 py-1 text-[11px] font-medium text-[hsl(var(--success))]">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Análise concluída
+              </span>
+            ) : (
+              <span role="status" className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                Processando análise
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Total da compra</p>
+              <p className="mt-1 break-words text-xl font-extrabold tabular-nums tracking-tight text-foreground sm:text-2xl">
                 {formatBRL(selectedScenario ? selectedScenario.totalGeral : (autoScenario ? autoScenario.totalGeral : grandTotal))}
-              </div>
+              </p>
             </div>
-            <div className="text-right">
-              <div data-testid="economia-cabecalho">
-                {economiaAtiva?.acimaDaMedia ? (
-                  <>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[hsl(var(--warning))]">Acima da média</div>
-                    <div className="text-xl font-extrabold font-mono text-[hsl(var(--warning))] mt-0.5">+ {formatBRL(Math.abs(economiaAtiva.economia))}</div>
-                  </>
-                ) : (
-                  <>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">🏆 Economia vs média</div>
-                    <div className="text-xl font-extrabold font-mono text-green-600 dark:text-green-400 mt-0.5">
-                      {formatBRL(economiaAtiva ? economiaAtiva.economia : economiaDisponivel)}
-                    </div>
-                  </>
-                )}
-                {!!economiaAtiva?.itensSemMedia && (
-                  <div className="text-[10px] text-muted-foreground mt-0.5">{economiaAtiva.itensSemMedia} {economiaAtiva.itensSemMedia === 1 ? "item sem preço médio, fora do cálculo" : "itens sem preço médio, fora do cálculo"}</div>
-                )}
-              </div>
+            <div className="min-w-0 text-right" data-testid="economia-cabecalho">
+              {economiaAtiva?.acimaDaMedia ? (
+                <>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[hsl(var(--warning))]">Acima da média</p>
+                  <p className="mt-1 text-xl font-extrabold tabular-nums tracking-tight text-[hsl(var(--warning))]">+ {formatBRL(Math.abs(economiaAtiva.economia))}</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Economia vs. média</p>
+                  <p className="mt-1 text-xl font-extrabold tabular-nums tracking-tight text-[hsl(var(--success))]">
+                    {formatBRL(economiaAtiva ? economiaAtiva.economia : economiaDisponivel)}
+                  </p>
+                </>
+              )}
             </div>
           </div>
-        </div>
 
-        {/* 4. BARRA DE PROGRESSO */}
-        <div className="space-y-1">
-          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all duration-[1200ms] ease-out"
-              style={{
-                width: `${progressValue}%`,
-                backgroundColor: progressValue >= 100 ? "#16a34a" : "hsl(var(--primary))",
-              }}
-            />
-          </div>
-          {progressValue >= 100 && (
-            <p className="text-[10px] text-muted-foreground text-right">Análise concluída ✓</p>
+          {!!economiaAtiva?.itensSemMedia && (
+            <p className="mt-1 text-right text-[10px] text-muted-foreground">{economiaAtiva.itensSemMedia} {economiaAtiva.itensSemMedia === 1 ? "item sem preço médio, fora do cálculo" : "itens sem preço médio, fora do cálculo"}</p>
           )}
-        </div>
-
-        {/* 5. BANNER DO SISTEMA */}
-        <div className="bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3">
-          <p className="text-xs text-green-800 dark:text-green-300 leading-relaxed">
-            🤖 O sistema analisou <strong>{cotacaoProdutos.length} produto(s)</strong> e <strong>{fornecedores.length} fornecedor(es)</strong> para encontrar a combinação ideal de preço e operação.
+          <p className="mt-2 text-xs text-muted-foreground">
+            {cotacaoProdutos.length} {cotacaoProdutos.length === 1 ? "produto" : "produtos"} · {fornecedores.length} {fornecedores.length === 1 ? "fornecedor analisado" : "fornecedores analisados"}
           </p>
-        </div>
+
+          {progressValue < 100 && (
+            <div role="progressbar" aria-label="Processamento da análise" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressValue} className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-primary transition-all duration-[1200ms] ease-out" style={{ width: `${progressValue}%` }} />
+            </div>
+          )}
+        </section>
 
         {/* 6. TÍTULO DA SEÇÃO */}
         <div>
@@ -1370,18 +1387,37 @@ const AnalisePage = () => {
         )}
       </div>
 
-      {/* CTA FIXO */}
-      {selectedScenario && fornecedoresComPedido.length > 0 && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+64px)] left-0 right-0 p-4 bg-background/80 backdrop-blur-md border-t z-50">
-          <Button
-            onClick={() => setSendQueueOpen(true)}
-            disabled={alteracaoBloqueada}
-            size="lg"
-            className="w-full h-12 bg-green-600 hover:bg-green-700 text-white text-base font-bold"
-          >
-            <Smartphone className="h-5 w-5 mr-2" /> 📱 Enviar pedidos agora (já otimizado)
-          </Button>
-        </div>
+      {/* RESUMO FIXO DE ENVIO */}
+      {mostrarResumoEnvio && (
+        <aside aria-label="Resumo para envio" data-testid="resumo-envio" className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+64px)] left-0 right-0 z-50 border-t bg-background/95 px-3 py-2.5 backdrop-blur-md">
+          <div className="mx-auto w-full max-w-3xl">
+            <div className="flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-muted-foreground">{nomeEstrategiaSelecionada}</p>
+                <p className="mt-0.5 text-lg font-extrabold tabular-nums tracking-tight text-foreground">{formatBRL(totalGeral)}</p>
+              </div>
+              <p className="shrink-0 pb-0.5 text-xs font-medium text-muted-foreground">
+                {fornecedoresComPedido.length} {fornecedoresComPedido.length === 1 ? "fornecedor" : "fornecedores"}
+              </p>
+            </div>
+            {pendenciasPedidoMinimo > 0 && (
+              <p className="mb-2 mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[hsl(var(--warning))]">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {pendenciasPedidoMinimo} {pendenciasPedidoMinimo === 1 ? "pendência" : "pendências"} de pedido mínimo
+              </p>
+            )}
+            <Button
+              data-testid="botao-enviar-pedidos"
+              onClick={() => setSendQueueOpen(true)}
+              disabled={alteracaoBloqueada}
+              size="lg"
+              className="mt-2 h-11 w-full gap-2 bg-[hsl(var(--success))] text-sm font-bold text-[hsl(var(--success-foreground))] hover:bg-[hsl(var(--success)/0.9)]"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              {textoBotaoEnvio}
+            </Button>
+          </div>
+        </aside>
       )}
 
       <SendOrdersModal open={sendQueueOpen} onOpenChange={setSendQueueOpen} cotacaoId={cotacaoAtiva?.id ?? null} orders={fornecedoresComPedido.map(o => ({ fornecedor: o.fornecedor, items: o.items, total: o.total }))} onSendOrder={(f) => sendWhatsApp(f)} onConclude={async () => {

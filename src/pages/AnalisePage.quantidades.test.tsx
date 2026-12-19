@@ -25,20 +25,20 @@ vi.mock("@/components/PlanosModal", () => ({ default: () => null }));
 vi.mock("@/components/analise/CelebracaoScreen", () => ({ default: () => null }));
 vi.mock("@/components/analise/PainelMovimentacoes", () => ({ default: () => null }));
 
-function abrir(status = "rascunho") {
+function abrir(status = "rascunho", opcoes: { reaberta?: boolean; ajustes?: Record<string, { quantidade?: number; excluido?: boolean }> } = {}) {
   const fornecedores = [ { id: "A", nome: "Atacado A", pedido_minimo: 150 }, { id: "B", nome: "Atacado B", pedido_minimo: 0 } ];
   const produtos = [ { id: "arroz", nome: "Arroz", quantidade: 2, fator_embalagem: 12, tipo_embalagem: "cx" }, { id: "sal", nome: "Sal", quantidade: 2, fator_embalagem: 1, tipo_embalagem: "un" } ];
   const precos = [{ cotacao_produto_id: "arroz", fornecedor_id: "A", preco: 5 }, { cotacao_produto_id: "arroz", fornecedor_id: "B", preco: 6 }, { cotacao_produto_id: "sal", fornecedor_id: "B", preco: 3 }];
   const pedidos = [ { id: "pedido-a", fornecedor_id: "A", status }, { id: "pedido-b", fornecedor_id: "B", status: "rascunho" } ];
   mocks.dados.pedidos = pedidos;
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  client.setQueryData(["cotacao-ativa", "loja-test"], { id: "cot-test", status: "ativa" });
+  client.setQueryData(["cotacao-ativa", "loja-test"], { id: "cot-test", status: "ativa", reaberta_em: opcoes.reaberta ? "2026-12-18T10:00:00Z" : null });
   client.setQueryData(["fornecedores"], fornecedores);
   client.setQueryData(["cotacao-fornecedores", "cot-test"], fornecedores.map(f => ({ fornecedor_id: f.id })));
   client.setQueryData(["cotacao-produtos", "cot-test"], produtos);
   client.setQueryData(["precos", "cot-test"], precos);
   client.setQueryData(["pedidos", "status-fechamento", "cot-test"], pedidos);
-  salvarFechamento("cot-test", { estrategiaId: "melhor-preco", aplicada: true, ajustes: {} });
+  salvarFechamento("cot-test", { estrategiaId: "melhor-preco", aplicada: true, ajustes: opcoes.ajustes || {} });
   render(<MemoryRouter><QueryClientProvider client={client}><AnalisePage /></QueryClientProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole("button", { name: /Revisar pedidos/ }));
   fireEvent.click(screen.getByRole("button", { name: "Consultar produtos de Atacado A" }));
@@ -115,5 +115,31 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     await waitFor(() => expect(carregarFechamento("cot-test").ajustes.arroz).toBeUndefined());
     expect(mocks.update).toHaveBeenCalledWith("pedidos", { total: 120 });
     expect(screen.queryByRole("region", { name: "Ajustes de quantidade" })).not.toBeInTheDocument();
+  });
+  it("apresenta o resumo compacto e envio simples em uma cotação nova", async () => {
+    abrir();
+    const resumo = screen.getByTestId("resumo-envio");
+    expect(resumo.textContent).toContain("Melhor Preço");
+    expect(resumo.textContent).toContain("2 fornecedores");
+    expect(resumo.textContent!.replace(/\u00a0/g, " ")).toContain("R$ 126,00");
+    expect(resumo.textContent).toContain("1 pendência de pedido mínimo");
+    expect(screen.getByTestId("botao-enviar-pedidos")).toHaveTextContent("Enviar pedidos");
+    expect(screen.getByTestId("botao-enviar-pedidos")).not.toHaveTextContent("atualizados");
+    await waitFor(() => expect(screen.getByText("Análise concluída")).toBeInTheDocument());
+    expect(screen.queryByRole("progressbar", { name: "Processamento da análise" })).not.toBeInTheDocument();
+    expect(screen.getByText("2 produtos · 2 fornecedores analisados")).toBeInTheDocument();
+  });
+  it("oculta ajuste sem mudança, preserva o registro e atualiza o botão só após alteração real", async () => {
+    abrir("rascunho", { reaberta: true, ajustes: { arroz: { quantidade: 2 } } });
+    expect(screen.queryByRole("region", { name: "Ajustes de quantidade" })).not.toBeInTheDocument();
+    expect(carregarFechamento("cot-test").ajustes.arroz).toEqual({ quantidade: 2 });
+    expect(screen.getByTestId("botao-enviar-pedidos")).toHaveTextContent("Enviar pedidos");
+    expect(screen.getByTestId("botao-enviar-pedidos")).not.toHaveTextContent("atualizados");
+
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
+    await waitFor(() => expect(screen.getByTestId("botao-enviar-pedidos")).toHaveTextContent("Enviar pedidos atualizados"));
+    expect(screen.getByRole("region", { name: "Ajustes de quantidade" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Ajustes de quantidade/ }));
+    expect(screen.getByRole("button", { name: "Desfazer" })).toBeInTheDocument();
   });
 });

@@ -1,5 +1,11 @@
 # Roadmap
 
+## Cabeçalho e área de envio da Análise
+- [x] Compactar resumo, loja, indicadores e progresso sem banners redundantes.
+- [x] Resumir estratégia, total, fornecedores, pendências e texto contextual de envio.
+- [x] Ocultar visualmente ajustes sem mudança efetiva, preservando registros e desfazer.
+- [x] Validar cotação nova, reaberta, alterações, estratégias e responsividade sem envios reais.
+
 ## Ajustes e revisão dos pedidos
 - [x] Organizar ajustes recolhíveis com fornecedor, quantidades e impacto disponível.
 - [x] Compactar revisão por fornecedor com detalhes recolhidos e ações preservadas.

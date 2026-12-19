@@ -8,3 +8,10 @@ export function estadoCotacaoReaberta(cotacao: { reaberta_em?: string | null } |
       : null,
   };
 }
+
+export function textoBotaoEnvioCotacao(
+  cotacao: { reaberta_em?: string | null } | null | undefined,
+  temAlteracoes: boolean,
+) {
+  return cotacao?.reaberta_em && temAlteracoes ? "Enviar pedidos atualizados" : "Enviar pedidos";
+}
