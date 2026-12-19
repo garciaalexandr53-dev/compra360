@@ -138,7 +138,7 @@ const PedidosContent = () => {
     if (!cotacaoAtiva) throw new Error("Sem cotação ativa");
     const r = await salvarPedidoEnviado({
       cotacaoId: cotacaoAtiva.id, fornecedorId: f.id, fornecedorNome: f.nome,
-      items, userId: user?.id, lojaId: lojaAtiva?.id || null,
+      items, pagamento: f.prazo_pagamento, userId: user?.id, lojaId: lojaAtiva?.id || null,
     });
     queryClient.invalidateQueries({ queryKey: ["pedidos"] });
     return r;

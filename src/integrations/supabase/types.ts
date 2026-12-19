@@ -945,6 +945,7 @@ export type Database = {
       }
       pedidos: {
         Row: {
+          condicoes: Json | null
           cotacao_id: string
           created_at: string
           created_by: string | null
@@ -960,6 +961,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          condicoes?: Json | null
           cotacao_id: string
           created_at?: string
           created_by?: string | null
@@ -974,6 +976,7 @@ export type Database = {
           versao?: number
         }
         Update: {
+          condicoes?: Json | null
           cotacao_id?: string
           created_at?: string
           created_by?: string | null

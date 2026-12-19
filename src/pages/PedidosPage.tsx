@@ -152,7 +152,7 @@ const PedidosPage = () => {
       if (!cotacaoAtiva) throw new Error("Sem cotação ativa");
       const r = await salvarPedidoEnviado({
         cotacaoId: cotacaoAtiva.id, fornecedorId: fornecedor.id, fornecedorNome: fornecedor.nome,
-        items, userId: user?.id, lojaId: lojaAtiva?.id || null,
+        items, pagamento: fornecedor.prazo_pagamento, userId: user?.id, lojaId: lojaAtiva?.id || null,
       });
       return r;
     },

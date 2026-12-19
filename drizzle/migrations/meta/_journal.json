@@ -43,6 +43,13 @@
       "when": 1797462444078,
       "tag": "0005_restrict_selected_lead_and_asset_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797642544871,
+      "tag": "0006_pedidos_condicoes_comerciais",
+      "breakpoints": true
     }
   ]
 }

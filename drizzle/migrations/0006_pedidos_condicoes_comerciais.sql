@@ -1,0 +1,2 @@
+ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS condicoes jsonb;
+COMMENT ON COLUMN public.pedidos.condicoes IS 'Condições comerciais informadas no último envio do pedido (ex.: prazo de pagamento). Nulo em pedidos anteriores a este campo.';
