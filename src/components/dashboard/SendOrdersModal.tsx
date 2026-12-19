@@ -1,9 +1,9 @@
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { RefreshCw, SkipForward, Smartphone, History } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
+import { CheckCircle2, RefreshCw, SkipForward, Smartphone, History } from "lucide-react";
 import { toast } from "sonner";
 import { formatBRL } from "@/lib/format";
 import type { Tables } from "@/integrations/supabase/types";
@@ -109,6 +109,9 @@ const SendOrdersModal = ({
   );
   const nextPending = pendingOrders[0];
   const allHandled = total > 0 && pendingOrders.length === 0;
+  const progress = total > 0 ? Math.round((enviadoCount / total) * 100) : 0;
+  const totalPedidos = orders.reduce((sum, order) => sum + order.total, 0);
+  const skippedCount = orders.filter((o) => skipped[o.fornecedor.id]).length;
 
   const handleSend = async (o: SupplierOrder) => {
     onSendOrder(o.fornecedor); // open WhatsApp first (don't block UX)
@@ -156,92 +159,106 @@ const SendOrdersModal = ({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-lg w-[calc(100%-2rem)] p-4 sm:p-6">
-          <DialogHeader>
-            <DialogTitle className="text-base sm:text-lg pr-6">
-              📦 Enviando pedidos para fornecedores
-            </DialogTitle>
+        <DialogContent className="flex max-h-[90dvh] max-w-lg flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 px-4 pb-3 pt-5 text-left sm:px-6">
+            <DialogTitle className="pr-6 text-lg">Enviar pedidos</DialogTitle>
+            <DialogDescription className="text-xs">
+              Abra o WhatsApp e envie cada mensagem. Enviado registra a abertura, não confirma a entrega.
+            </DialogDescription>
           </DialogHeader>
 
-          <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm font-medium flex items-center justify-between">
-            <span>
-              <strong>{enviadoCount}</strong> de <strong>{total}</strong> pedidos enviados
-            </span>
-            {enviadoCount === total && total > 0 && (
-              <span className="text-green-700 dark:text-green-400 text-xs">✓ todos enviados</span>
-            )}
+          <div className="shrink-0 space-y-3 border-b px-4 pb-4 sm:px-6">
+            <div>
+              <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+                <span className="font-medium">
+                  {enviadoCount} de {total} {total === 1 ? "pedido enviado" : "pedidos enviados"}
+                </span>
+                <span className="shrink-0 text-xs font-semibold tabular-nums text-primary">{progress}%</span>
+              </div>
+              <Progress value={progress} aria-label="Progresso dos pedidos" aria-valuetext={`${progress}%`} className="h-1.5" />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-muted-foreground">Valor total dos pedidos</span>
+              <strong className="shrink-0 text-base tabular-nums">{formatBRL(totalPedidos)}</strong>
+            </div>
           </div>
 
-          <ScrollArea className="max-h-[60vh] sm:max-h-[420px] mt-2">
-            <div className="space-y-2 pr-2">
+          <div data-testid="lista-envio-pedidos" aria-label="Pedidos por fornecedor" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
+            <div className="space-y-2">
               {orders.map((o) => {
                 const status = (statusMap[o.fornecedor.id] ?? ENVIO_STATUS.PENDENTE) as EnvioStatus;
                 const isEnviado = status !== ENVIO_STATUS.PENDENTE;
                 const isSkipped = !!skipped[o.fornecedor.id];
                 const isNext = !isSkipped && !isEnviado && o.fornecedor.id === nextPending?.fornecedor.id;
                 return (
-                  <div
+                  <article
                     key={o.fornecedor.id}
-                    className={`flex flex-col gap-2 p-3 rounded-lg border transition-all ${
-                      isEnviado
-                        ? "bg-green-50/60 dark:bg-green-950/15 border-green-200/70 dark:border-green-900"
-                        : isSkipped
-                        ? "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 opacity-70"
+                    aria-label={`Pedido de ${o.fornecedor.nome}`}
+                    className={`rounded-lg border p-3 transition-colors ${
+                      isSkipped
+                        ? "border-[hsl(var(--warning)/0.3)] bg-[hsl(var(--warning)/0.06)]"
+                        : status === ENVIO_STATUS.FALHOU
+                        ? "border-destructive/30 bg-destructive/5"
+                        : isEnviado
+                        ? "border-[hsl(var(--success)/0.25)] bg-[hsl(var(--success)/0.06)]"
                         : isNext
-                        ? "bg-primary/5 border-primary/30 shadow-sm"
-                        : "border-border"
+                        ? "border-primary/30 bg-primary/5"
+                        : "bg-card"
                     }`}
                   >
-                    <div className="flex items-start gap-3 flex-wrap">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-semibold text-foreground break-words">
-                            {o.fornecedor.nome}
-                          </p>
-                          {isNext && (
-                            <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-primary/15 text-primary shrink-0">
-                              Próximo
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {o.items.length} {o.items.length === 1 ? "item" : "itens"} ·{" "}
-                          {formatBRL(o.total)}
-                        </p>
-                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                          <StatusEnvioBadge status={status} onClick={() => openHistory(o.fornecedor)} />
-                          <button
-                            type="button"
-                            onClick={() => openHistory(o.fornecedor)}
-                            className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-                          >
-                            <History className="h-3 w-3" />
-                            Histórico
-                          </button>
-                        </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-semibold text-foreground">{o.fornecedor.nome}</p>
+                        {isNext && <p className="mt-0.5 text-[11px] font-medium text-primary">Próximo envio</p>}
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                        <StatusEnvioBadge status={status} onClick={() => openHistory(o.fornecedor)} />
+                        {isSkipped && (
+                          <span className="rounded-full border border-[hsl(var(--warning)/0.3)] bg-[hsl(var(--warning)/0.1)] px-2 py-0.5 text-[11px] font-medium text-[hsl(var(--warning))]">
+                            Pulado
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex gap-2 flex-wrap">
+                    <div className="mt-2 flex items-end justify-between gap-3">
+                      <p className="text-xs text-muted-foreground">
+                        {o.items.length} {o.items.length === 1 ? "produto" : "produtos"}
+                      </p>
+                      <p className="shrink-0 text-sm font-bold tabular-nums">{formatBRL(o.total)}</p>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-9 min-w-0 flex-1 gap-1.5 px-2 text-xs"
+                        aria-label={`Histórico de ${o.fornecedor.nome}`}
+                        onClick={() => openHistory(o.fornecedor)}
+                      >
+                        <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Histórico
+                      </Button>
                       {!isEnviado && !isSkipped && (
                         <Button
                           size="sm"
-                          className="bg-green-600 hover:bg-green-700 text-white"
+                          className="h-9 min-w-0 flex-1 gap-1.5 bg-[hsl(var(--success))] px-3 text-xs text-[hsl(var(--success-foreground))] hover:bg-[hsl(var(--success)/0.9)]"
                           onClick={() => handleSend(o)}
                         >
-                          <Smartphone className="h-3.5 w-3.5 mr-1" /> Enviar
+                          <Smartphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Enviar
                         </Button>
                       )}
                       {(isEnviado || isSkipped) && (
                         <Button
                           size="sm"
                           variant="outline"
+                          className="h-9 min-w-0 flex-1 gap-1.5 px-3 text-xs"
                           onClick={() => {
                             if (isSkipped) unskip(o.fornecedor.id);
                             handleSend(o);
                           }}
                         >
-                          <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                          <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           {isEnviado ? "Reenviar" : "Enviar"}
                         </Button>
                       )}
@@ -249,35 +266,44 @@ const SendOrdersModal = ({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="text-muted-foreground"
+                          className="h-9 gap-1 px-2 text-xs text-muted-foreground"
                           onClick={() => skip(o.fornecedor.id)}
                         >
-                          <SkipForward className="h-3.5 w-3.5 mr-1" />
+                          <SkipForward className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           Pular
                         </Button>
                       )}
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>
-          </ScrollArea>
+          </div>
 
-          {allHandled ? (
-            <div className="pt-3 border-t">
-              <Button onClick={handleConclude} className="w-full">
-                Concluir
-              </Button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t">
-              <span>✅ {enviadoCount} enviado(s)</span>
-              <span>⏳ {pendingOrders.length} pendente(s)</span>
-              <Button size="sm" variant="ghost" className="text-xs" onClick={handleConclude}>
-                Encerrar
-              </Button>
-            </div>
-          )}
+          <div className="shrink-0 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+            {allHandled ? (
+              <>
+                {enviadoCount === total && total > 0 && (
+                  <p className="mb-3 flex items-center justify-center gap-1.5 text-xs font-medium text-[hsl(var(--success))]">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {total === 1 ? "Pedido enviado" : "Todos os pedidos enviados"}
+                  </p>
+                )}
+                <Button onClick={handleConclude} className="h-10 w-full">Concluir compra</Button>
+              </>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <div aria-label="Resumo dos envios" className="flex items-center gap-3 text-center">
+                  <div><p className="text-sm font-semibold tabular-nums text-primary">{enviadoCount}</p><p className="text-[11px] text-muted-foreground">Enviados</p></div>
+                  <div><p className="text-sm font-semibold tabular-nums">{pendingOrders.length}</p><p className="text-[11px] text-muted-foreground">Pendentes</p></div>
+                  <div><p className="text-sm font-semibold tabular-nums">{skippedCount}</p><p className="text-[11px] text-muted-foreground">Pulados</p></div>
+                </div>
+                <Button size="sm" variant="ghost" className="shrink-0 px-2 text-xs" onClick={handleConclude}>
+                  Encerrar
+                </Button>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 

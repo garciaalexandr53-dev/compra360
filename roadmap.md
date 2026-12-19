@@ -146,3 +146,8 @@
 - [x] Prefixo monetário, referência por unidade e segundo menor sem selo, preservando matriz.
 - [x] Validar último subtotal e edição simultânea de quantidade/preço antes de Salvar.
 - [x] Executar testes e conferir compilação, sem publicar.
+
+## Modal de envio de pedidos
+- [x] Compactar resumo, valores, fornecedores e ações fixas sem alterar envios ou conclusão.
+- [x] Validar um e múltiplos fornecedores no celular e computador, sem mensagens reais.
+- [x] Executar suíte completa e conferir compilação, sem publicar.
