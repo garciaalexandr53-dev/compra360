@@ -505,6 +505,7 @@ const DashboardPage = () => {
     pedidosEnviados.filter(pedidoFoiEnviado).map((p: any) => ({
       fornecedorNome: p.fornecedores?.nome || "Fornecedor",
       total: Number(p.total) || 0,
+      quantidadeProdutos: Array.isArray(p.itens) ? p.itens.length : 0,
     })),
     [pedidosEnviados]
   );
@@ -1338,6 +1339,7 @@ const DashboardPage = () => {
             pedidoResumos.length > 0 ? economyEstimate || null : conclusaoSnapshot?.economia ?? null
           }
           pedidos={pedidoResumos.length > 0 ? pedidoResumos : conclusaoSnapshot?.pedidos ?? []}
+          lojaNome={lojaAtiva?.nome ? formatNomeLoja(lojaAtiva.nome) : undefined}
           itensSemPreco={
             pedidoResumos.length > 0
               ? itensSemPreco.map((cp: any) => cp.nome || "Item sem nome")
@@ -1354,6 +1356,7 @@ const DashboardPage = () => {
           }}
           onNewCotacao={() => setNovaCotacaoOpen(true)}
           onDismiss={dismissConclusao}
+          suspended={novaCotacaoOpen}
         />
       )}
 

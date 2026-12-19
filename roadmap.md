@@ -1,5 +1,11 @@
 # Roadmap
 
+## Tela Compra finalizada
+- [x] Compactar apresentação com loja, economia, totais, resumo e avisos preservados.
+- [x] Registrar visualização ao fechar ou abrir o histórico, sem repetir confetes em PDF ou cancelamento de Nova cotação.
+- [x] Validar ações, retorno às telas e nova finalização após reabertura com dados simulados.
+- [x] Executar suíte completa e conferir compilação, sem gravações reais, envios ou publicação.
+
 ## Confirmação de estratégia aplicada
 - [x] Identificar todas as ações do botão intermediário e preservar expansão e acesso aos pedidos.
 - [x] Substituir a comemoração de otimização por confirmação discreta, sem indicadores duplicados.
