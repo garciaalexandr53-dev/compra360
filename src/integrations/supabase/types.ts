@@ -213,6 +213,105 @@ export type Database = {
           },
         ]
       }
+      cotacao_economias: {
+        Row: {
+          calculada_em: string
+          cobertura: string
+          cotacao_id: string
+          custo_medio: number | null
+          economia: number | null
+          finalizacao_id: string
+          finalizada_at: string
+          id: string
+          itens_comparados: number
+          itens_sem_media: number
+          loja_id: string | null
+          medias: NonNullable<Json>
+          metodologia_versao: number
+          motivo: string
+          motivo_substituicao: string | null
+          origem: string
+          pedidos_assinatura: string
+          pedidos_enviados: number
+          pedidos_ids: string[]
+          pedidos_sem_itens: number
+          percentual: number | null
+          situacao: string
+          substituida_em: string | null
+          total_comparado: number | null
+          total_enviado: number
+          user_id: string | null
+          vigente: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          calculada_em?: string
+          cobertura: string
+          cotacao_id: string
+          custo_medio?: number | null
+          economia?: number | null
+          finalizacao_id?: string
+          finalizada_at: string
+          id?: string
+          itens_comparados?: number
+          itens_sem_media?: number
+          loja_id?: string | null
+          medias?: NonNullable<Json>
+          metodologia_versao?: number
+          motivo?: string
+          motivo_substituicao?: string | null
+          origem?: string
+          pedidos_assinatura?: string
+          pedidos_enviados?: number
+          pedidos_ids?: string[]
+          pedidos_sem_itens?: number
+          percentual?: number | null
+          situacao: string
+          substituida_em?: string | null
+          total_comparado?: number | null
+          total_enviado?: number
+          user_id?: string | null
+          vigente?: boolean
+        }
+        Update: {
+          calculada_em?: string
+          cobertura?: string
+          cotacao_id?: string
+          custo_medio?: number | null
+          economia?: number | null
+          finalizacao_id?: string
+          finalizada_at?: string
+          id?: string
+          itens_comparados?: number
+          itens_sem_media?: number
+          loja_id?: string | null
+          medias?: NonNullable<Json>
+          metodologia_versao?: number
+          motivo?: string
+          motivo_substituicao?: string | null
+          origem?: string
+          pedidos_assinatura?: string
+          pedidos_enviados?: number
+          pedidos_ids?: string[]
+          pedidos_sem_itens?: number
+          percentual?: number | null
+          situacao?: string
+          substituida_em?: string | null
+          total_comparado?: number | null
+          total_enviado?: number
+          user_id?: string | null
+          vigente?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cotacao_economias_cotacao_id_fkey"
+            columns: ["cotacao_id"]
+            isOneToOne: false
+            referencedRelation: "cotacoes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cotacao_fornecedores: {
         Row: {
           cotacao_id: string
@@ -1319,6 +1418,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _economia_centavos: { Args: { v: number }; Returns: number }
+      _economia_chave: { Args: { v: string }; Returns: string }
+      _economia_num: { Args: { j: Json }; Returns: number }
       _fornecedor_convocacoes: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1327,6 +1429,10 @@ export type Database = {
           loja_id: string
           respondeu: boolean
         }[]
+      }
+      _registrar_economia_cotacao: {
+        Args: { _cotacao_id: string }
+        Returns: string
       }
       admin_activate_all_produtos: {
         Args: { _user_id: string }
@@ -1725,6 +1831,25 @@ export type Database = {
             }
             Returns: Json
           }
+      calcular_economia_cotacao: {
+        Args: { _cotacao_id: string }
+        Returns: {
+          cobertura: string
+          custo_medio: number
+          economia: number
+          itens_comparados: number
+          itens_sem_media: number
+          medias: Json
+          pedidos_assinatura: string
+          pedidos_enviados: number
+          pedidos_ids: string[]
+          pedidos_sem_itens: number
+          percentual: number
+          situacao: string
+          total_comparado: number
+          total_enviado: number
+        }[]
+      }
       checar_cnpj_duplicado: {
         Args: { _cnpj: string; _token: string }
         Returns: boolean
@@ -1738,6 +1863,14 @@ export type Database = {
         Returns: number
       }
       desvincular_parceiro_empresa: { Args: { _token: string }; Returns: Json }
+      finalizar_cotacao: {
+        Args: {
+          _cotacao_id: string
+          _marcar_pedidos_enviados?: boolean
+          _nome?: string
+        }
+        Returns: Json
+      }
       fornecedor_cnpj_key: { Args: { _cnpj: string }; Returns: string }
       fornecedor_fone_key: { Args: { _telefone: string }; Returns: string }
       fornecedor_grupo_ids: {
