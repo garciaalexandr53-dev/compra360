@@ -189,3 +189,9 @@
 - [x] Compactar os quatro indicadores, preservando Economia acumulada e os filtros.
 - [x] Mostrar cinco fornecedores/produtos, expansão completa e seção recolhida sem comparativo.
 - [x] Validar celular/computador, claro/escuro e testes, sem publicar (8 cenários simulados, 804 testes aprovados e 6 ignorados).
+
+## Apresentação Por cotação e Buscar item
+- [x] Confirmar preço unitário, quantidade, fator e filtro de menores por cotação sem alterar cálculos.
+- [x] Identificar Total em pedidos e proteger a exclusão no menu com confirmação preservada.
+- [x] Identificar preços e embalagem, mantendo datas, fornecedores, expansão e todos os registros.
+- [x] Conferir versão final no navegador (seis cenários em 320/411/1280 px, claro/escuro) e suíte completa (804 aprovados, 6 ignorados), sem dados reais ou publicação.

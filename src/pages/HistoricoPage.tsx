@@ -1398,17 +1398,27 @@ const HistoricoPage = () => {
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Ações da cotação ${c.nome}`}
+                                  className="h-9 w-9 text-muted-foreground"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                                <AlertDialogTrigger asChild>
+                                  <DropdownMenuItem onSelect={(e) => e.preventDefault()} className="text-destructive focus:text-destructive">
+                                    <Trash2 className="h-4 w-4 mr-2" /> Remover cotação
+                                  </DropdownMenuItem>
+                                </AlertDialogTrigger>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                            <AlertDialogContent onClick={(e) => e.stopPropagation()}>
                               <AlertDialogHeader>
                                 <AlertDialogTitle>Remover "{c.nome}"?</AlertDialogTitle>
                                 <AlertDialogDescription>
@@ -1446,7 +1456,7 @@ const HistoricoPage = () => {
                         </div>
                         <div className="bg-primary/5 rounded-lg px-2.5 py-1.5 border border-primary/10">
                           <div className="flex items-center gap-1 text-[10px] text-primary/80">
-                            <DollarSign className="h-3 w-3" /> Total pedido
+                            <DollarSign className="h-3 w-3 shrink-0" /> Total em pedidos
                           </div>
                           {c.total_pedido != null ? (
                             <div className="text-sm font-bold text-primary" data-testid="total-pedido">{formatBRL(c.total_pedido)}</div>
@@ -2018,10 +2028,14 @@ const HistoricoPage = () => {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Trophy className="h-3 w-3" /> Melhor preço
+                <Trophy className="h-3 w-3" /> Menores por cotação
               </button>
             </div>
           </div>
+
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Preço unitário por unidade do produto, não por embalagem. Total cotado = preço unitário × quantidade × fator de embalagem. Valores cotados, não compras realizadas.
+          </p>
 
           {searchItem.length < 2 ? (
             <div className="text-center py-10 text-muted-foreground text-sm">
@@ -2129,7 +2143,7 @@ const HistoricoPage = () => {
                       displayRows.length === 0 ? (
                         <div className="p-4 text-center text-xs text-muted-foreground">
                           {itemViewMode === "best"
-                            ? "Sem cotação com vencedor."
+                            ? "Sem menor preço registrado por cotação."
                             : "Sem preços registrados."}
                         </div>
                       ) : (
@@ -2142,9 +2156,9 @@ const HistoricoPage = () => {
                                 <th className="px-3 py-2 text-left font-semibold">Data</th>
                                 <th className="px-3 py-2 text-left font-semibold">Fornecedor</th>
                                 <th className="px-3 py-2 text-left font-semibold">Embalagem</th>
-                                <th className="px-3 py-2 text-center font-semibold">Qtd</th>
-                                <th className="px-3 py-2 text-right font-semibold">Preço un.</th>
-                                <th className="px-3 py-2 text-right font-semibold">Total</th>
+                                <th className="px-3 py-2 text-center font-semibold">Quantidade</th>
+                                <th className="px-3 py-2 text-right font-semibold">Preço unitário</th>
+                                <th className="px-3 py-2 text-right font-semibold">Total cotado</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -2159,14 +2173,15 @@ const HistoricoPage = () => {
                                   </td>
                                   <td className="px-3 py-2 text-foreground">
                                     <span className="inline-flex items-center gap-1">
-                                      {r.isMin && <Trophy className="h-3 w-3 text-green-600 shrink-0" />}
                                       <span className={r.isMin ? "font-semibold" : ""}>{r.fornecedor}</span>
                                     </span>
+                                    {r.isMin && <div className="flex items-center gap-1 text-[10px] text-green-700 dark:text-green-400"><Trophy className="h-3 w-3 shrink-0" /> Menor da cotação</div>}
                                   </td>
                                   <td className="px-3 py-2 text-muted-foreground text-xs">
-                                    {r.embalagem} {r.fator > 1 && <span className="text-[10px]">×{r.fator}</span>}
+                                    <div>{r.embalagem}</div>
+                                    <div className="text-[10px]">Fator: {r.fator.toLocaleString("pt-BR", { maximumFractionDigits: 20 })} {r.fator === 1 ? "unidade" : "unidades"} por embalagem</div>
                                   </td>
-                                  <td className="px-3 py-2 text-center">{r.qtd}</td>
+                                  <td className="px-3 py-2 text-center">{r.qtd.toLocaleString("pt-BR", { maximumFractionDigits: 20 })} {r.embalagem}</td>
                                   <td className={`px-3 py-2 text-right font-mono ${r.isMin ? "text-green-700 dark:text-green-400 font-bold" : ""}`}>
                                     {formatBRL(r.preco)}
                                   </td>
@@ -2192,25 +2207,32 @@ const HistoricoPage = () => {
                                 </div>
                                 {r.isMin && (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-green-700 dark:text-green-400 bg-green-500/15 px-1.5 py-0.5 rounded">
-                                    <Trophy className="h-2.5 w-2.5" /> Menor
+                                    <Trophy className="h-2.5 w-2.5" /> Menor da cotação
                                   </span>
                                 )}
                               </div>
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0 flex-1">
-                                  <div className={`text-sm truncate ${r.isMin ? "font-semibold text-foreground" : "text-foreground"}`}>
+                              <div className="space-y-1.5">
+                                <div className="min-w-0">
+                                  <div className={`text-sm break-words ${r.isMin ? "font-semibold text-foreground" : "text-foreground"}`}>
                                     {r.fornecedor}
                                   </div>
-                                  <div className="text-[10px] text-muted-foreground truncate">
-                                    {r.embalagem}{r.fator > 1 ? ` ×${r.fator}` : ""} · Qtd {r.qtd} · {r.cotacaoNome}
+                                  <div className="text-[10px] text-muted-foreground break-words">{r.cotacaoNome}</div>
+                                  <div className="text-[11px] text-muted-foreground">
+                                    Quantidade: {r.qtd.toLocaleString("pt-BR", { maximumFractionDigits: 20 })} {r.embalagem} · Fator: {r.fator.toLocaleString("pt-BR", { maximumFractionDigits: 20 })} {r.fator === 1 ? "unidade" : "unidades"} por embalagem
                                   </div>
                                 </div>
-                                <div className="text-right shrink-0">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                  <div className="text-[10px] text-muted-foreground">Preço unitário</div>
                                   <div className={`font-mono text-sm ${r.isMin ? "text-green-700 dark:text-green-400 font-bold" : "text-foreground"}`}>
                                     {formatBRL(r.preco)}
                                   </div>
-                                  <div className={`font-mono text-[11px] ${r.isMin ? "text-green-700 dark:text-green-400 font-semibold" : "text-muted-foreground"}`}>
-                                    Σ {formatBRL(r.total)}
+                                  </div>
+                                  <div className="text-right">
+                                  <div className="text-[10px] text-muted-foreground">Total cotado</div>
+                                  <div className={`font-mono text-sm ${r.isMin ? "text-green-700 dark:text-green-400 font-semibold" : "text-foreground"}`}>
+                                    {formatBRL(r.total)}
+                                  </div>
                                   </div>
                                 </div>
                               </div>
