@@ -881,7 +881,7 @@ const DashboardPage = () => {
       <FornecedoresLojaBanner />
       <AppFuncionariosDiscoveryCard />
       <ItensCarregadosBanner cotacaoId={cotacaoAtiva?.id ?? null} />
-      {!showConclusao && state !== 1 && state !== 2 && state !== 3 && state !== 5 && <CockpitCard acao={cockpitAcao} />}
+      {!showConclusao && state !== 1 && state !== 2 && state !== 3 && state !== 4 && state !== 5 && <CockpitCard acao={cockpitAcao} />}
       <div className="animate-fade-in">
 
 
@@ -1057,7 +1057,6 @@ const DashboardPage = () => {
         {/* ── STATE 4: Receiving responses ── */}
         {state === 4 && (() => {
           const pct = selectedSupplierCount > 0 ? Math.round((respostaCount / selectedSupplierCount) * 100) : 0;
-          const statusMsg = pct === 0 ? "⏳ Aguardando respostas..." : pct <= 50 ? "🔵 Chegando respostas!" : pct < 100 ? "🟢 Quase lá! Falta pouco..." : "✅ Todas recebidas!";
           const cfMap = new Map(cotacaoFornecedores.map((cf: any) => [cf.fornecedor_id, cf.created_at]));
           const selectedIds = new Set(cotacaoFornecedores.map((cf: any) => cf.fornecedor_id));
           const removedSuppliers = allFornecedores.filter(f => !selectedIds.has(f.id) && removedIds.has(f.id));
@@ -1072,87 +1071,101 @@ const DashboardPage = () => {
           const showCloseWithResponded = podeFecharComQuemRespondeu(prazoIsoState4, respostaCount, pendingSuppliers.length, nowMs);
 
           return (
-            <div className="space-y-2">
-              {/* Header */}
-              <div>
-                <Badge variant="secondary" className="mb-1 text-xs px-2 py-0.5 bg-primary/10 text-primary border-primary/20">{statusMsg}</Badge>
-                <h1 className="text-fluid-title font-bold text-foreground">{respostaCount} de {selectedSupplierCount} fornecedores responderam</h1>
-                <div className="mt-2">
-                  <PrazoEditableBadge cotacaoId={cotacaoAtiva.id} prazoIso={(cotacaoAtiva as any)?.prazo_resposta ?? null} />
-                </div>
-              </div>
-
-              {/* Progress bar — thin & elegant */}
-              <div className="flex items-center gap-2">
-                <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-700 ${pct >= 100 ? "bg-green-500" : "bg-primary"}`}
-                    style={{ width: `${Math.max(pct, 2)}%` }}
-                  />
-                </div>
-                <span className={`text-xs font-bold tabular-nums ${pct >= 100 ? "text-green-500" : "text-primary"}`}>{pct}%</span>
-              </div>
-
-              {/* Supplier list — compact single-line cards */}
-              <div className="space-y-1.5">
-                {selectedFornecedores.map(f => {
-                  const responded = respondidosSet.has(f.id);
-                  const sentAt = cfMap.get(f.id);
-                  const priceCount = precosCountMap.get(f.id) || 0;
-                  const timeAgo = sentAt ? formatDistanceToNow(new Date(sentAt), { addSuffix: true, locale: ptBR }) : null;
-
-                  return (
-                    <div
-                      key={f.id}
-                      className={`flex items-center gap-2.5 rounded-lg border py-2.5 px-3 transition-all ${
-                        responded
-                          ? semItensSet.has(f.id)
-                            ? "border-l-2 border-l-destructive border-t-border border-r-border border-b-border bg-destructive/5"
-                            : "border-l-2 border-l-green-500 border-t-border border-r-border border-b-border"
-                          : "border-border"
-                      }`}
-                    >
-                      {responded
-                        ? (semItensSet.has(f.id)
-                          ? <X className="h-4 w-4 text-destructive shrink-0" />
-                          : <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />)
-                        : <Clock className="h-4 w-4 text-muted-foreground shrink-0" />}
-                      <span className="text-sm font-semibold text-foreground truncate">{f.nome}</span>
-                      {responded && semItensSet.has(f.id) ? (
-                        <span className="text-xs font-bold text-destructive bg-destructive/10 px-2 py-0.5 rounded-full ml-auto mr-1">
-                          Sem itens
-                        </span>
-                      ) : !responded && semLinkSet.has(f.id) ? (
-                        <span className="text-xs font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full ml-auto mr-1 whitespace-nowrap">
-                          Link não enviado
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground truncate ml-auto mr-1">
-                          {responded
-                            ? `Respondeu · ${priceCount} preço${priceCount !== 1 ? "s" : ""}`
-                            : timeAgo ? `Enviado ${timeAgo}` : "Aguardando"}
-                        </span>
-                      )}
-                      <button
-                        onClick={() => resendWhatsApp(f)}
-                        className="shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                        title="Reenviar via WhatsApp"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => setRemoveSupplier(f)}
-                        className="shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                        title="Remover da cotação"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+            <div className="space-y-3">
+              <Card className="shadow-sm">
+                <CardContent className="p-4 sm:p-5 space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">Cotação atual</h1>
+                      <Badge variant="secondary" className="text-[11px] font-medium bg-primary/10 text-primary">
+                        {showCloseWithResponded ? "Prazo encerrado" : semLinkIds.length > 0 ? "Envio incompleto" : "Aguardando respostas"}
+                      </Badge>
                     </div>
-                  );
-                })}
-              </div>
+                    {lojaAtiva && <p className="text-sm text-muted-foreground break-words">{formatNomeLoja(lojaAtiva.nome)}</p>}
+                  </div>
+                  <div className="border-t border-border pt-4 space-y-2" aria-live="polite">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-2xl font-semibold tabular-nums text-foreground">{respostaCount} de {selectedSupplierCount}</span>
+                      <span className="text-xl font-semibold tabular-nums text-primary">{pct}%</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">Fornecedores responderam</p>
+                    <Progress value={pct} aria-label="Progresso das respostas" className="h-1.5" />
+                  </div>
+                  <div className="border-t border-border pt-3">
+                    <PrazoEditableBadge cotacaoId={cotacaoAtiva.id} prazoIso={prazoIsoState4} dataCompleta />
+                  </div>
+                  {cockpitAcao?.descricao && <p className="text-xs leading-relaxed text-muted-foreground">{cockpitAcao.descricao}</p>}
+                  {cockpitAcao && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <Button className="gap-2 min-h-11 h-auto py-2.5 whitespace-normal" onClick={cockpitAcao.onClick}>
+                        {cockpitAcao.botao}
+                      </Button>
+                      {cockpitAcao.secundario && <Button variant="outline" className="min-h-11 h-auto py-2.5 whitespace-normal" onClick={cockpitAcao.secundario.onClick}>{cockpitAcao.secundario.label}</Button>}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
 
-              {/* Prazo expirado: a ação "Fechar compra com quem respondeu" fica no card Próximo passo (topo) */}
+              <Card>
+                <CardContent className="p-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <h2 className="text-sm font-semibold text-foreground">Fornecedores</h2>
+                    <span className="text-xs text-muted-foreground">{pendingSuppliers.length} pendente{pendingSuppliers.length !== 1 ? "s" : ""}</span>
+                  </div>
+                  <div className="divide-y divide-border border-t border-border">
+                    {selectedFornecedores.map(f => {
+                      const responded = respondidosSet.has(f.id);
+                      const sentAt = cfMap.get(f.id);
+                      const priceCount = precosCountMap.get(f.id) || 0;
+                      const timeAgo = sentAt ? formatDistanceToNow(new Date(sentAt), { addSuffix: true, locale: ptBR }) : null;
+
+                      return (
+                        <div
+                          key={f.id}
+                          className="flex items-start gap-2 px-4 py-3"
+                        >
+                          {responded
+                            ? (semItensSet.has(f.id)
+                              ? <X className="h-4 w-4 mt-0.5 text-destructive shrink-0" />
+                              : <CheckCircle2 className="h-4 w-4 mt-0.5 text-primary shrink-0" />)
+                            : semLinkSet.has(f.id)
+                              ? <Send className="h-4 w-4 mt-0.5 text-destructive shrink-0" />
+                              : <Clock className="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />}
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <p className="text-sm font-semibold text-foreground break-words">{f.nome}</p>
+                            <p className={`text-xs break-words ${responded ? semItensSet.has(f.id) ? "text-destructive" : "text-primary" : semLinkSet.has(f.id) ? "text-destructive" : "text-muted-foreground"}`}>
+                              {responded && semItensSet.has(f.id)
+                                ? "Respondeu sem itens"
+                                : !responded && semLinkSet.has(f.id)
+                                  ? "Link não enviado"
+                                  : responded
+                                    ? `Respondeu · ${priceCount} preço${priceCount !== 1 ? "s" : ""}`
+                                    : timeAgo ? `Pendente · Enviado ${timeAgo}` : "Aguardando resposta"}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => resendWhatsApp(f)}
+                            className="shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                            title="Reenviar via WhatsApp"
+                            aria-label={`Reenviar cotação para ${f.nome}`}
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={() => setRemoveSupplier(f)}
+                            className="shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                            title="Remover da cotação"
+                            aria-label={`Remover ${f.nome} da cotação`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                </CardContent>
+              </Card>
 
               {/* Hint cards for suppliers pending > 2h */}
               {pendingOver2h.length > 0 && (
@@ -1169,13 +1182,13 @@ const DashboardPage = () => {
                           const msg = buildCotacaoMensagem({ fornecedorNome: f.nome, lojaNome: lojaAtiva?.nome, link, prazoIso: prazo, lembrete: true });
                           abrirLinkExterno(buildWhatsAppUrl(f.telefone, msg));
                         }}
-                        className="w-full flex items-start gap-2 rounded-lg border border-amber-300/40 dark:border-amber-700/40 bg-amber-50/40 dark:bg-amber-950/10 py-2 px-3 text-left hover:bg-amber-100/60 dark:hover:bg-amber-900/20 transition-colors cursor-pointer"
+                        className="w-full flex items-start gap-2 rounded-lg bg-muted/50 py-2 px-3 text-left hover:bg-accent transition-colors cursor-pointer"
                       >
-                        <Lightbulb className="h-3.5 w-3.5 text-amber-500 shrink-0 mt-0.5" />
+                        <Lightbulb className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
                         <p className="text-xs text-muted-foreground flex-1">
                           <span className="font-semibold text-foreground">{f.nome}</span> sem resposta ({timeAgo}). Que tal entrar em contato?
                         </p>
-                        <MessageCircle className="h-3.5 w-3.5 text-green-600 shrink-0 mt-0.5" />
+                        <MessageCircle className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
                       </button>
                     );
                   })}
@@ -1192,7 +1205,7 @@ const DashboardPage = () => {
                       className="flex items-center gap-2.5 rounded-lg border border-dashed border-muted-foreground/30 py-2 px-3 opacity-60 hover:opacity-100 transition-all"
                     >
                       <UserPlus className="h-4 w-4 text-muted-foreground shrink-0" />
-                      <span className="text-sm text-foreground truncate">{f.nome}</span>
+                      <span className="text-sm text-foreground break-words min-w-0 flex-1">{f.nome}</span>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1206,11 +1219,6 @@ const DashboardPage = () => {
                   ))}
                 </div>
               )}
-
-              {/* Single action button — outline compact */}
-              <Button variant="outline" className="gap-2 text-sm h-10" onClick={() => navigate("/cotacao?from=dashboard")}>
-                <Eye className="h-4 w-4" /> Ver cotação parcial
-              </Button>
 
               <DashboardProgress currentStep={3} />
             </div>

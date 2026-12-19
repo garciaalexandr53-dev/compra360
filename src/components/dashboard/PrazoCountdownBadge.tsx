@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import { useEffect, useState } from "react";
 import { Clock } from "lucide-react";
 import { formatTimeRemaining, formatHoraLocal } from "@/lib/format";
@@ -5,6 +6,7 @@ import { formatTimeRemaining, formatHoraLocal } from "@/lib/format";
 interface Props {
   prazoIso: string | null | undefined;
   className?: string;
+  dataCompleta?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ export function getPrazoTone(iso: string | null | undefined, nowMs: number = Dat
   return "green";
 }
 
-const PrazoCountdownBadge = ({ prazoIso, className = "" }: Props) => {
+const PrazoCountdownBadge = ({ prazoIso, className = "", dataCompleta = false }: Props) => {
   const [, setTick] = useState(0);
   useEffect(() => {
     const i = setInterval(() => setTick((t) => t + 1), 30_000);
@@ -48,6 +50,18 @@ const PrazoCountdownBadge = ({ prazoIso, className = "" }: Props) => {
     : remaining.expired
     ? `Prazo expirado · ${formatHoraLocal(prazoIso)}`
     : `Prazo: hoje ${formatHoraLocal(prazoIso)} · ${remaining.label}`;
+
+  if (dataCompleta) {
+    return (
+      <div className={`flex min-w-0 items-start gap-2 text-sm ${className}`}>
+        <Clock className="h-4 w-4 mt-0.5 shrink-0 text-primary" />
+        <div className="min-w-0 space-y-1">
+          <p className="font-medium text-foreground break-words">{prazoIso ? `Prazo: ${format(new Date(prazoIso), "dd/MM/yyyy 'às' HH'h'mm")}` : "Sem prazo definido"}</p>
+          {prazoIso && <p className={`text-xs ${remaining.expired ? "text-destructive" : "text-muted-foreground"}`}>{remaining.expired ? "Prazo encerrado" : `Restam ${remaining.label}`}</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <span

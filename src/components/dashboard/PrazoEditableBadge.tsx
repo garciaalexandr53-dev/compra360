@@ -9,6 +9,7 @@ import PrazoCountdownBadge from "./PrazoCountdownBadge";
 
 interface Props {
   cotacaoId: string;
+  dataCompleta?: boolean;
   prazoIso: string | null | undefined;
 }
 
@@ -24,7 +25,7 @@ export function addHoursIso(hours: number, base: number = Date.now()): string {
   return new Date(base + hours * 60 * 60 * 1000).toISOString();
 }
 
-const PrazoEditableBadge = ({ cotacaoId, prazoIso }: Props) => {
+const PrazoEditableBadge = ({ cotacaoId, prazoIso, dataCompleta = false }: Props) => {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState<string>(
@@ -51,8 +52,8 @@ const PrazoEditableBadge = ({ cotacaoId, prazoIso }: Props) => {
   const quick = (h: number) => save(addHoursIso(h));
 
   return (
-    <div className="inline-flex items-center gap-1.5">
-      <PrazoCountdownBadge prazoIso={prazoIso} />
+    <div className={`inline-flex items-center gap-1.5 ${dataCompleta ? "max-w-full" : ""}`}>
+      <PrazoCountdownBadge prazoIso={prazoIso} dataCompleta={dataCompleta} />
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button

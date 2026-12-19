@@ -115,3 +115,9 @@
 - [x] Compactar fila, destacar fornecedor atual, progresso e contadores fixos sem mudar ações.
 - [x] Validar filas pequenas/extensas no celular e desktop, avanço, pular e fechamento sem envios reais.
 - [x] Conferir testes, compilação e significado do status Enviado, sem publicar.
+
+## Visual do Estado 4 do Painel
+- [x] Unificar acompanhamento e ações, compactar fornecedores e apresentar prazo completo sem alterar regras.
+- [x] Validar celular/desktop, estados de resposta, edição e confirmação de fechamento com dados simulados.
+  - Diagnóstico entregue: readição não apareceu imediatamente após remoção simulada no fluxo anterior; nenhuma correção funcional autorizada ou realizada.
+- [x] Conferir testes e compilação, sem gravações, mensagens ou publicação.
