@@ -1,3 +1,4 @@
+import { calcularEconomia, mediasPorProduto, type EconomiaVsMedia, type LinhaComparavel } from "./economiaVsMedia";
 export const pedidoFoiEnviado = (pedido: { status: string }) =>
   ["enviado", "confirmado", "recebido"].includes(pedido.status);
 
@@ -13,19 +14,34 @@ export function podeMostrarConclusao(cotacao: { status: string; reaberta_em?: st
   return true;
 }
 
-/** Economia das quantidades efetivamente enviadas, não do mínimo teórico. */
-export function calcularEconomiaEnviada(pedidos: any[], produtos: any[], precos: any[]) {
-  let economia = 0;
-  for (const pedido of pedidos.filter(pedidoFoiEnviado)) {
-    for (const item of Array.isArray(pedido.itens) ? pedido.itens : []) {
-      const cp = produtos.find(cp => cp.id === item.cotacao_produto_id)
-        || produtos.find(cp => (cp.nome || cp.produtos?.nome || "").trim().toLowerCase() === (item.produto || "").trim().toLowerCase());
-      if (!cp) continue;
-      const valores = precos.filter(p => p.cotacao_produto_id === cp.id && Number(p.preco) > 0).map(p => Number(p.preco));
-      if (valores.length < 2) continue;
-      const media = valores.reduce((a, b) => a + b, 0) / valores.length;
-      economia += media * Number(item.quantidade) * (Number(item.fator) || 1) - Number(item.total);
+const nomeChave = (valor: unknown) => String(valor ?? "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Economia dos pedidos efetivamente enviados (quantidades, fatores e totais gravados no pedido)
+ * contra a média de todos os preços válidos recebidos na cotação. O pedido gravado não guarda o
+ * identificador do produto: a ligação é pelo nome. Item cujo produto não é encontrado, ou cujo
+ * nome corresponde a mais de um produto da cotação, fica fora da conta e aparece na cobertura.
+ */
+export function calcularEconomiaEnviada(pedidos: any[], produtos: any[], precos: any[]): EconomiaVsMedia {
+  const medias = mediasPorProduto(precos);
+  const porId = new Set(produtos.map(cp => cp.id));
+  const porNome = new Map<string, Set<string>>();
+  for (const cp of produtos) {
+    for (const nome of [cp.nome, cp.produtos?.nome]) {
+      const chave = nomeChave(nome);
+      if (!chave) continue;
+      if (!porNome.has(chave)) porNome.set(chave, new Set());
+      porNome.get(chave)!.add(cp.id);
     }
   }
-  return economia > 0 ? economia : null;
+  const linhas: LinhaComparavel[] = [];
+  for (const pedido of pedidos.filter(pedidoFoiEnviado)) {
+    for (const item of Array.isArray(pedido.itens) ? pedido.itens : []) {
+      const candidatos = porNome.get(nomeChave(item.produto));
+      const cpId = item.cotacao_produto_id && porId.has(item.cotacao_produto_id) ? item.cotacao_produto_id
+        : candidatos?.size === 1 ? [...candidatos][0] : null;
+      linhas.push({ cpId, quantidade: Number(item.quantidade) || 0, fator: Number(item.fator) || 1, total: Number(item.total) || 0 });
+    }
+  }
+  return calcularEconomia(linhas, medias);
 }

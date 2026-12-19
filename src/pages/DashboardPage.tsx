@@ -5,6 +5,7 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchPrecosByCpIds } from "@/lib/supabaseHelpers";
 import { pedidoFoiEnviado, podeMostrarConclusao, calcularEconomiaEnviada } from "@/lib/conclusaoPedidos";
+import { apresentarEconomia, type EconomiaVsMedia } from "@/lib/economiaVsMedia";
 import { downloadCotacaoPdfById } from "@/lib/cotacaoPdfById";
 import { useLojaAtiva } from "@/hooks/useLojaAtiva";
 import { useNavigate } from "react-router-dom";
@@ -516,7 +517,7 @@ const DashboardPage = () => {
   const [conclusaoSnapshot, setConclusaoSnapshot] = useState<{
     cotacaoId: string;
     pedidos: typeof pedidoResumos;
-    economia: number | null;
+    economia: EconomiaVsMedia | null;
     itensSemPreco: string[];
   } | null>(null);
 
@@ -1265,18 +1266,23 @@ const DashboardPage = () => {
                     </p>
                   </div>
 
-                  {economyEstimate && economyEstimate > 0 && (
-                    <div className="border-t pt-3 space-y-1">
+                  {economyEstimate && pedidoResumos.length > 0 && (() => {
+                    const ap = apresentarEconomia(economyEstimate);
+                    return (
+                    <div className="border-t pt-3 space-y-1" data-testid="economia-painel">
                       <p className="text-xs text-muted-foreground">Economia dos pedidos enviados vs. média</p>
-                      <p className="text-2xl font-semibold tracking-tight tabular-nums text-green-600 dark:text-green-400">{formatBRL(economyEstimate)}</p>
+                      <p className={`tracking-tight tabular-nums ${ap.situacao === "sem-base" ? "text-sm font-medium" : "text-2xl font-semibold"} ${ap.classe}`}>{ap.valor}</p>
+                      {ap.percentual && <p className="text-[11px] text-muted-foreground">{ap.percentual}</p>}
                       <p className="text-[11px] leading-relaxed text-muted-foreground">Com base nos pedidos já enviados e nos preços recebidos nesta cotação.</p>
-                      {isTrial && (
+                      {ap.cobertura && <p className="text-[11px] leading-relaxed text-muted-foreground">{ap.cobertura}</p>}
+                      {isTrial && ap.situacao === "economia" && (
                         <Button size="sm" variant="outline" className="mt-2 w-full h-auto min-h-9 whitespace-normal text-xs" onClick={() => setShowPlanos(true)}>
                           {primeiroNome ? `${primeiroNome}, ative` : "Ative"} o Business e continue economizando
                         </Button>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="space-y-2">
                     {cotacaoRevisada && (

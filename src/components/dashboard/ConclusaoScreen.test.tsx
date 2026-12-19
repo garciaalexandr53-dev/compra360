@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import confetti from "canvas-confetti";
 import ConclusaoScreen from "./ConclusaoScreen";
+import type { EconomiaVsMedia } from "@/lib/economiaVsMedia";
 
 const navigateMock = vi.fn();
 
@@ -13,7 +14,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
 });
 
 const props = {
-  economyEstimate: 47.04,
+  economyEstimate: { custoMedio: 220.86, totalComparado: 173.82, economia: 47.04, percentual: 21.3, acimaDaMedia: false, situacao: "economia", itensComparados: 2, itensSemMedia: 0 } as EconomiaVsMedia | null,
   lojaNome: "Brand Varejão – Cianorte",
   pedidos: [{ fornecedorNome: "ADEGA BRASIL", total: 173.82, quantidadeProdutos: 2 }],
   itensSemPreco: [] as string[],
@@ -43,9 +44,25 @@ describe("ConclusaoScreen", () => {
     expect(screen.getByText("Economia vs. média cotada")).toBeVisible();
     expect(screen.getAllByText("R$ 173,82")).toHaveLength(2);
     expect(screen.getByText("R$ 47,04")).toBeVisible();
+    expect(screen.getByText("21,30% abaixo da média")).toBeVisible();
     expect(screen.getByText("2 produtos · 1 pedido enviado")).toBeVisible();
     expect(screen.queryByText("🎉")).not.toBeInTheDocument();
     expect(confetti).toHaveBeenCalledTimes(1);
+  });
+
+  it("mostra acima da média em laranja, neutro sem destaque e ausência de base de forma explícita", () => {
+    const base = props.economyEstimate!;
+    const { unmount } = renderConclusao({ economyEstimate: { ...base, economia: -3, percentual: -1.36, acimaDaMedia: true, situacao: "acima", itensSemMedia: 1 } });
+    expect(screen.getByText(/^\+ R\$\s3,00$/).className).toContain("--warning");
+    expect(screen.getByText("1,36% acima da média")).toBeVisible();
+    expect(screen.getByText("1 item sem base de comparação, fora do cálculo")).toBeVisible();
+    unmount();
+    const neutro = renderConclusao({ economyEstimate: { ...base, economia: 0, percentual: 0, situacao: "neutro" } });
+    expect(screen.getByText(/^R\$\s0,00$/).className).toContain("text-foreground");
+    neutro.unmount();
+    renderConclusao({ economyEstimate: { ...base, custoMedio: 0, totalComparado: 0, economia: 0, percentual: null, situacao: "sem-base", itensComparados: 0, itensSemMedia: 2 } });
+    expect(screen.getByText("Sem base de comparação")).toBeVisible();
+    expect(screen.getByText("Economia vs. média cotada")).toBeVisible();
   });
 
   it("mantém plural, resumo por fornecedor e aviso de transferência dos itens sem preço", () => {

@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AlertCircle, Check, CheckCircle2, FileText, History, PlusCircle, Store, X } from "lucide-react";
 import { formatBRL } from "@/lib/format";
+import { apresentarEconomia, type EconomiaVsMedia } from "@/lib/economiaVsMedia";
 import { useNavigate } from "react-router-dom";
 import confetti from "canvas-confetti";
 
@@ -13,7 +14,8 @@ interface PedidoResumo {
 }
 
 interface Props {
-  economyEstimate: number | null;
+  /** Economia dos pedidos enviados vs. média cotada; null enquanto não calculada. */
+  economyEstimate: EconomiaVsMedia | null;
   pedidos: PedidoResumo[];
   lojaNome?: string;
   /** Nomes dos itens que não receberam preço de nenhum fornecedor. */
@@ -28,6 +30,7 @@ interface Props {
 
 const ConclusaoScreen = ({ economyEstimate, pedidos, lojaNome, itensSemPreco = [], onDownloadPdf, onNewCotacao, onDismiss, suspended = false }: Props) => {
   const navigate = useNavigate();
+  const economia = economyEstimate ? apresentarEconomia(economyEstimate) : null;
   const [pdfLoading, setPdfLoading] = useState(false);
 
   useEffect(() => {
@@ -98,14 +101,16 @@ const ConclusaoScreen = ({ economyEstimate, pedidos, lojaNome, itensSemPreco = [
             </header>
 
             <section aria-label="Resumo da compra" className="rounded-lg border border-border bg-muted/20 p-4">
-              {economyEstimate != null && economyEstimate > 0 && (
-                <div className="pb-4 text-center">
-                  <p className="text-sm font-medium text-success">Economia vs. média cotada</p>
-                  <p className="mt-1 text-3xl font-bold tracking-tight text-[hsl(var(--success))]">{formatBRL(economyEstimate)}</p>
+              {economia && (
+                <div className="pb-4 text-center" data-testid="economia-conclusao">
+                  <p className={`text-sm font-medium ${economia.situacao === "economia" ? "text-[hsl(var(--success))]" : "text-muted-foreground"}`}>Economia vs. média cotada</p>
+                  <p className={`mt-1 tracking-tight ${economia.situacao === "sem-base" ? "text-base font-medium" : "text-3xl font-bold"} ${economia.classe}`}>{economia.valor}</p>
+                  {economia.percentual && <p className="mt-1 text-xs text-muted-foreground">{economia.percentual}</p>}
+                  {economia.cobertura && <p className="mt-1 text-xs text-muted-foreground">{economia.cobertura}</p>}
                 </div>
               )}
 
-              <div className={`grid grid-cols-2 gap-4 ${economyEstimate != null && economyEstimate > 0 ? "border-t border-border pt-4" : ""}`}>
+              <div className={`grid grid-cols-2 gap-4 ${economia ? "border-t border-border pt-4" : ""}`}>
                 <div>
                   <p className="text-xs text-muted-foreground">Total da compra</p>
                   <p className="mt-1 text-xl font-bold tracking-tight text-foreground">{formatBRL(totalGeral)}</p>
