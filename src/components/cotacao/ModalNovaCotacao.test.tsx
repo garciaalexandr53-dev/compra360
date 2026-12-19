@@ -65,8 +65,7 @@ describe("ModalNovaCotacao", () => {
     expect(screen.getByRole("radio", { name: /Manter produtos e preços/ })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Manter apenas os produtos/ })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Começar com lista nova/ })).toBeInTheDocument();
-    expect(screen.getByText(`${new Date().toLocaleDateString("pt-BR")} às`)).toBeVisible();
-    expect(screen.getByLabelText("Horário do prazo")).toHaveValue("18:00");
+    expect((screen.getByLabelText("Data e hora limite para resposta") as HTMLInputElement).value).toContain("T18:00");
     expect(await screen.findByRole("button", { name: "Iniciar nova cotação" })).toBeDisabled();
     expect(screen.queryByText("🔄")).not.toBeInTheDocument();
   });
@@ -83,19 +82,18 @@ describe("ModalNovaCotacao", () => {
     expect(setNovaCotacaoOpt).toHaveBeenLastCalledWith("zerar");
   });
 
-  it.each(["manter_precos", "manter", "zerar"] as const)("confirma a opção %s com o horário escolhido no dia atual", async (novaCotacaoOpt) => {
+  it.each(["manter_precos", "manter", "zerar"] as const)("confirma a opção %s com data e horário futuros escolhidos", async (novaCotacaoOpt) => {
     const onConfirm = vi.fn();
     renderModal({ novaCotacaoOpt, onConfirm });
 
-    fireEvent.change(screen.getByLabelText("Horário do prazo"), { target: { value: "09:30" } });
+    fireEvent.change(screen.getByLabelText("Data e hora limite para resposta"), { target: { value: "2099-12-31T09:30" } });
     await clickStart();
 
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     const prazo = new Date(onConfirm.mock.calls[0][0]);
-    const hoje = new Date();
-    expect(prazo.getFullYear()).toBe(hoje.getFullYear());
-    expect(prazo.getMonth()).toBe(hoje.getMonth());
-    expect(prazo.getDate()).toBe(hoje.getDate());
+    expect(prazo.getFullYear()).toBe(2099);
+    expect(prazo.getMonth()).toBe(11);
+    expect(prazo.getDate()).toBe(31);
     expect(prazo.getHours()).toBe(9);
     expect(prazo.getMinutes()).toBe(30);
   });
@@ -105,7 +103,7 @@ describe("ModalNovaCotacao", () => {
     renderModal({ novaCotacaoOpt: "manter", onConfirm });
 
     fireEvent.click(screen.getByLabelText("Sem prazo definido"));
-    expect(screen.getByLabelText("Horário do prazo")).toBeDisabled();
+    expect(screen.getByLabelText("Data e hora limite para resposta")).toBeDisabled();
     await clickStart();
 
     await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(null));
@@ -118,10 +116,11 @@ describe("ModalNovaCotacao", () => {
 
     await waitFor(() => expect(filters).toHaveLength(2));
     await waitFor(() => expect(filters[1].created_at).toEqual(expect.any(String)));
+    fireEvent.click(screen.getByLabelText("Sem prazo definido"));
     await clickStart();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("46 itens de falta");
-    expect(screen.getByRole("alert")).toHaveTextContent("nesta loja há menos de 7 dias");
+    expect(screen.getByRole("alert")).toHaveTextContent("nos últimos 7 dias");
     expect(onConfirm).not.toHaveBeenCalled();
     expect(filters).toHaveLength(2);
     for (const filter of filters) {
@@ -130,7 +129,7 @@ describe("ModalNovaCotacao", () => {
     }
     expect(filters[1].created_at).toEqual(expect.any(String));
 
-    fireEvent.click(screen.getByRole("button", { name: "Entendi, continuar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar lista nova" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
@@ -141,6 +140,7 @@ describe("ModalNovaCotacao", () => {
 
     await waitFor(() => expect(filters).toHaveLength(2));
     await waitFor(() => expect(filters[1].created_at).toEqual(expect.any(String)));
+    fireEvent.click(screen.getByLabelText("Sem prazo definido"));
     await clickStart();
     expect(await screen.findByRole("alert")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
@@ -179,4 +179,28 @@ describe("ModalNovaCotacao", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onConfirm).not.toHaveBeenCalled();
   });
+  it("exige confirmação explícita de prazo vencido sem mudar data", async () => {
+    const onConfirm = vi.fn();
+    renderModal({ novaCotacaoOpt: "manter", onConfirm });
+    fireEvent.change(screen.getByLabelText("Data e hora limite para resposta"), { target: { value: "2020-12-31T23:30" } });
+    await clickStart();
+    expect(screen.getByText("Prazo já vencido")).toBeVisible();
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar e ajustar" }));
+    expect(screen.getByLabelText("Data e hora limite para resposta")).toHaveValue("2020-12-31T23:30");
+    await clickStart();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar prazo vencido" }));
+    expect(onConfirm).toHaveBeenCalledWith(new Date("2020-12-31T23:30").toISOString());
+  });
+
+  it("aplica atalhos e remove Sem prazo definido", () => {
+    renderModal({ novaCotacaoOpt: "manter" });
+    fireEvent.click(screen.getByLabelText("Sem prazo definido"));
+    const before = Date.now();
+    fireEvent.click(screen.getByRole("button", { name: "+48h" }));
+    expect(screen.getByLabelText("Sem prazo definido")).not.toBeChecked();
+    const value = (screen.getByLabelText("Data e hora limite para resposta") as HTMLInputElement).value;
+    expect(new Date(value).getTime()).toBeGreaterThan(before + 48 * 3600000 - 60000);
+  });
+
 });

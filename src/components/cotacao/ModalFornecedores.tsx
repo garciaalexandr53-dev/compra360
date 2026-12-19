@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ChevronDown, Clock, Search } from "lucide-react";
 import { formatBRL } from "@/lib/format";
+import PrazoRespostaSelector, { isoToDatetimeLocal, datetimeLocalToIso } from "./PrazoRespostaSelector";
 import type { Tables } from "@/integrations/supabase/types";
 import { formatNomeEmpresa, formatNomePessoa } from "@/lib/masks";
 
@@ -21,27 +22,6 @@ interface ModalFornecedoresProps {
   /** Optional: enable inline prazo selector. When provided, modal manages prazo before save. */
   prazoIso?: string | null;
   onPrazoChange?: (iso: string | null) => Promise<void> | void;
-}
-
-/** Convert ISO -> "YYYY-MM-DDTHH:mm" for <input type="datetime-local"> in local tz */
-function isoToDatetimeLocal(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function datetimeLocalToIso(value: string): string | null {
-  if (!value) return null;
-  const d = new Date(value);
-  if (isNaN(d.getTime())) return null;
-  return d.toISOString();
-}
-
-function addHoursIsoFromNow(hours: number): string {
-  const d = new Date();
-  d.setMinutes(d.getMinutes() + hours * 60, 0, 0);
-  return d.toISOString();
 }
 
 const ModalFornecedores = ({
@@ -65,11 +45,6 @@ const ModalFornecedores = ({
     }
   }, [open, prazoIso]);
 
-
-  const handleQuick = (hours: number) => {
-    setSemPrazo(false);
-    setPrazoLocal(isoToDatetimeLocal(addHoursIsoFromNow(hours)));
-  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -146,37 +121,7 @@ const ModalFornecedores = ({
               <ChevronDown className={`h-4 w-4 shrink-0 text-primary transition-transform ${prazoExpandido ? "rotate-180" : ""}`} />
             </button>
             <div id="controles-prazo-fornecedores" hidden={!prazoExpandido} className="max-h-[25dvh] overflow-y-auto overscroll-contain space-y-3 pt-2 pb-1">
-            <div className="grid grid-cols-4 gap-2">
-              {[4, 8, 24, 48].map((h) => (
-                <Button
-                  key={h}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-9 px-2 text-sm"
-                  onClick={() => handleQuick(h)}
-                >
-                  +{h}h
-                </Button>
-              ))}
-            </div>
-            <input
-              type="datetime-local"
-              value={prazoLocal}
-              disabled={semPrazo}
-              onChange={(e) => setPrazoLocal(e.target.value)}
-              className="w-full min-w-0 h-10 px-3 rounded-md border border-input bg-background text-base sm:text-sm disabled:opacity-50"
-              aria-label="Data e hora limite para resposta"
-            />
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={semPrazo}
-                onChange={(e) => setSemPrazo(e.target.checked)}
-                className="accent-primary"
-              />
-              Sem prazo definido
-            </label>
+            <PrazoRespostaSelector value={prazoLocal} semPrazo={semPrazo} onChange={setPrazoLocal} onSemPrazoChange={setSemPrazo} />
             </div>
           </div>
         )}

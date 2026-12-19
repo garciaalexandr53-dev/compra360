@@ -1,5 +1,10 @@
 # Roadmap
 
+## Prazo e alerta da Nova cotação
+- [x] Compartilhar os controles de prazo com fornecedores e confirmar vencidos sem mudar datas.
+- [x] Refinar alerta de lista nova mantendo contagem, isolamento e proteções.
+- [x] Validar datas, atalhos, celular e computador com dados simulados, sem publicar.
+
 ## Modal Nova cotação e ajustes finais da conclusão
 - [x] Compactar opções, remover emojis e apresentar prazo com data completa sem alterar sua regra.
 - [x] Diagnosticar a contagem de itens importados e preservar histórico, cadastro geral e isolamento por loja.

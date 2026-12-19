@@ -2,9 +2,9 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { AlertTriangle, CalendarDays, Clock, Info } from "lucide-react";
+import { AlertTriangle, Clock, Info } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { timeInputToTodayIso } from "@/lib/format";
+import PrazoRespostaSelector, { isoToDatetimeLocal, datetimeLocalToIso } from "./PrazoRespostaSelector";
 
 interface ModalNovaCotacaoProps {
   open: boolean;
@@ -37,12 +37,17 @@ const opcoes = [
 ] as const;
 
 const ModalNovaCotacao = ({ open, onOpenChange, novaCotacaoOpt, setNovaCotacaoOpt, onConfirm, loading, lojaId, semPrecoCount = 0 }: ModalNovaCotacaoProps) => {
-  const [prazoTime, setPrazoTime] = useState("18:00");
+  const [prazoLocal, setPrazoLocal] = useState(() => {
+    const hoje = new Date(); hoje.setHours(18, 0, 0, 0);
+    return isoToDatetimeLocal(hoje.toISOString());
+  });
+  const [prazoError, setPrazoError] = useState("");
+  const [confirmPast, setConfirmPast] = useState(false);
   const [semPrazo, setSemPrazo] = useState(false);
 
   const computePrazoIso = (): string | null => {
-    if (semPrazo || !prazoTime) return null;
-    return timeInputToTodayIso(prazoTime);
+    if (semPrazo) return null;
+    return datetimeLocalToIso(prazoLocal);
   };
   const [importedCount, setImportedCount] = useState(0);
   const [recentCount, setRecentCount] = useState(0);
@@ -87,8 +92,19 @@ const ModalNovaCotacao = ({ open, onOpenChange, novaCotacaoOpt, setNovaCotacaoOp
     check();
   }, [open, lojaId]);
 
-  const handleConfirm = () => {
+  const handleConfirm = (allowPast = false) => {
     if (checkingImports) return;
+    const iso = computePrazoIso();
+    if (!semPrazo && (!iso || isoToDatetimeLocal(iso) !== prazoLocal)) {
+      setPrazoError("Selecione uma data e horário válidos ou Sem prazo definido.");
+      return;
+    }
+    if (iso && new Date(iso).getTime() <= Date.now() && !allowPast) {
+      setConfirmPast(true);
+      return;
+    }
+    setConfirmPast(false);
+    setPrazoError("");
     // Show warning if there are imported items and user hasn't acknowledged yet
     const needsWarning = novaCotacaoOpt === "zerar"
       ? recentCount > 0
@@ -103,7 +119,7 @@ const ModalNovaCotacao = ({ open, onOpenChange, novaCotacaoOpt, setNovaCotacaoOp
 
   const isZerar = novaCotacaoOpt === "zerar";
   const warningItems = isZerar ? recentCount : importedCount;
-  const dataPrazo = new Date().toLocaleDateString("pt-BR");
+
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -162,41 +178,23 @@ const ModalNovaCotacao = ({ open, onOpenChange, novaCotacaoOpt, setNovaCotacaoOp
                   <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
                   <h2 id="prazo-nova-cotacao" className="text-sm font-semibold text-foreground">Prazo para resposta</h2>
                 </div>
-                <div className={`flex h-11 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm ${semPrazo ? "opacity-50" : ""}`}>
-                  <span className="whitespace-nowrap text-foreground">{dataPrazo} às</span>
-                  <input
-                    aria-label="Horário do prazo"
-                    type="time"
-                    value={prazoTime}
-                    disabled={semPrazo}
-                    onChange={(e) => setPrazoTime(e.target.value)}
-                    className="min-w-0 flex-1 bg-transparent p-0 text-sm text-foreground outline-none disabled:cursor-not-allowed"
-                  />
-                  <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                </div>
-                <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={semPrazo}
-                    onChange={(e) => setSemPrazo(e.target.checked)}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  Sem prazo definido
-                </label>
+                <PrazoRespostaSelector value={prazoLocal} semPrazo={semPrazo} onChange={value => { setPrazoLocal(value); setConfirmPast(false); setPrazoError(""); }} onSemPrazoChange={value => { setSemPrazo(value); setConfirmPast(false); setPrazoError(""); }} />
+                {!semPrazo && prazoLocal && <p className="mt-2 text-xs text-muted-foreground">{new Date(prazoLocal).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", " às")}</p>}
               </section>
             </>
           ) : (
             <Alert className="border-warning/30 bg-warning/10">
               <AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />
               <AlertTitle className="text-foreground">
-                {isZerar ? "Itens importados recentemente" : "Atenção"}
+                {isZerar ? "Iniciar uma lista nova?" : "Atenção"}
               </AlertTitle>
               <AlertDescription className="mt-2 text-sm leading-relaxed text-foreground">
                 {isZerar ? (
-                  <p>
-                    Você importou {recentCount} ite{recentCount === 1 ? "m de falta" : "ns de falta"} nesta loja há menos de 7 dias.
-                    <br />Tem certeza que quer começar com uma lista nova?
-                  </p>
+                  <div className="space-y-3">
+                    <p className="rounded-md border border-warning/20 bg-warning/10 p-3">Esta loja importou {recentCount} {recentCount === 1 ? "item de falta" : "itens de falta"} nos últimos 7 dias.</p>
+                    <p>A nova cotação começará sem produtos ou preços da cotação anterior.</p>
+                    <p>Seu histórico, cadastro de produtos e itens de falta serão preservados.</p>
+                  </div>
                 ) : (
                   <p>
                     {warningItems} ite{warningItems === 1 ? "m de falta foi importado" : "ns de falta foram importados"} nesta loja.
@@ -209,16 +207,25 @@ const ModalNovaCotacao = ({ open, onOpenChange, novaCotacaoOpt, setNovaCotacaoOp
         </div>
 
         <DialogFooter className="shrink-0 flex-col gap-2 border-t border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-col sm:space-x-0">
+          {prazoError && <p role="alert" className="text-sm text-destructive">{prazoError}</p>}
+          {confirmPast && <div role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">
+            <p className="font-semibold">Prazo já vencido</p>
+            <p>A data e o horário selecionados já passaram. Os fornecedores não poderão enviar preços até você alterar o prazo. A data não será avançada automaticamente.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setConfirmPast(false)}>Voltar e ajustar</Button>
+              <Button onClick={() => handleConfirm(true)}>Confirmar prazo vencido</Button>
+            </div>
+          </div>}
           {showWarning ? (
             <>
-              <Button onClick={() => onConfirm(computePrazoIso())} disabled={loading} className="h-11 w-full">
-                Entendi, continuar
+              <Button onClick={() => handleConfirm()} disabled={loading || checkingImports} className="h-11 w-full">
+                {isZerar ? "Iniciar lista nova" : "Entendi, continuar"}
               </Button>
               <Button variant="outline" onClick={() => setShowWarning(false)} className="h-10 w-full">Cancelar</Button>
             </>
           ) : (
             <>
-              <Button onClick={handleConfirm} disabled={!novaCotacaoOpt || loading || checkingImports} className="h-11 w-full">
+              <Button onClick={() => handleConfirm()} disabled={!novaCotacaoOpt || loading || checkingImports} className="h-11 w-full">
                 {checkingImports ? "Verificando itens..." : "Iniciar nova cotação"}
               </Button>
               <Button variant="ghost" onClick={() => onOpenChange(false)} className="h-10 w-full">Cancelar</Button>
