@@ -24,7 +24,6 @@ import ModalFornecedorSugestao from "@/components/cotacao/ModalFornecedorSugesta
 import TabelaCotacao from "@/components/cotacao/TabelaCotacao";
 import { getCotacaoNome, getCotacaoEmbalagem } from "@/lib/buscaProdutos";
 import { buildUndoInsert } from "@/lib/undoCotacaoProduto";
-import ReviewHeader from "@/components/cotacao/ReviewHeader";
 import ReviewFooter from "@/components/cotacao/ReviewFooter";
 
 import StatusFornecedorBadge, { type FornecedorVisualStatus } from "@/components/cotacao/StatusFornecedorBadge";
@@ -829,67 +828,18 @@ const CotacaoPage = () => {
 
   return (
     <TooltipProvider>
-    <div className="flex flex-col h-[calc(100vh-3.5rem)]">
+    <div className="flex min-h-0 flex-col h-[calc(100dvh-3.5rem-4rem-env(safe-area-inset-bottom,0px))] md:h-[calc(100dvh-3.5rem)]">
       <div className="px-3 pt-2 empty:hidden">
         <BackToLojaButton />
       </div>
-      {/* Back to dashboard banner */}
-      {isFromDashboard && (
-        <div className="px-3 py-2 bg-primary/5 border-b flex items-center gap-2">
-          <Button variant="ghost" size="sm" className="gap-1 text-xs h-8" onClick={() => navigate("/dashboard")}>
-            <ArrowLeft className="h-4 w-4" /> Voltar ao Dashboard
-          </Button>
-          <div className="flex-1" />
-          <Button size="sm" variant="outline" onClick={() => navigate("/add-produtos")} className="gap-1"><Plus className="h-4 w-4" /> Produtos</Button>
-          {isReviewMode && (
-            <Button size="sm" variant="outline" onClick={runAiAnalysis} disabled={aiAnalysisLoading} className="gap-1 text-green-700 dark:text-green-400 border-green-500/30 hover:bg-green-500/5">
-              <Sparkles className="h-4 w-4" /> Análise IA
+      <header className="shrink-0 border-b bg-card px-3 py-3 sm:px-4 space-y-3">
+        <div className="flex items-center gap-2">
+          {isFromDashboard && (
+            <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Voltar ao Painel" onClick={() => navigate("/dashboard")}>
+              <ArrowLeft className="h-4 w-4" />
             </Button>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="outline" size="sm" className="gap-1"><MoreHorizontal className="h-4 w-4" /><span className="text-xs">Mais</span></Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onClick={() => setSupplierModalOpen(true)}><Users className="h-4 w-4 mr-2" /> Fornecedores ({fornecedores.length})</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setFilterAnomalies(!filterAnomalies)}><Filter className="h-4 w-4 mr-2" /> {filterAnomalies ? "✓ Filtro anomalias" : "Filtrar anomalias"}</DropdownMenuItem>
-              <DropdownMenuItem onClick={exportSuspiciousReport}><FileWarning className="h-4 w-4 mr-2" /> Relatório suspeitos</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setErpImportOpen(true)}><FileSpreadsheet className="h-4 w-4 mr-2" /> Importar ERP</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={runAiAnalysis} disabled={aiAnalysisLoading}><Sparkles className="h-4 w-4 mr-2" /> Análise IA</DropdownMenuItem>
-              <DropdownMenuItem onClick={runQtySuggestion} disabled={qtySuggestLoading}><Wand2 className="h-4 w-4 mr-2" /> Sugerir quantidades</DropdownMenuItem>
-              <DropdownMenuItem onClick={runFornSuggestion} disabled={fornSuggestLoading}><Target className="h-4 w-4 mr-2" /> Fornecedores recomendados</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => queryClient.invalidateQueries()}><RefreshCw className="h-4 w-4 mr-2" /> Atualizar dados</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setNovaCotacaoOpen(true)}><RotateCcw className="h-4 w-4 mr-2" /> Nova cotação</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setCancelCotacaoOpen(true)} className="text-destructive focus:text-destructive"><Trash2 className="h-4 w-4 mr-2" /> Excluir cotação</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
-      {cotacaoAtiva?.id && (
-        <div className="px-3 pt-2">
-          <PrazoCotacaoBadge
-            cotacaoId={cotacaoAtiva.id}
-            prazoIso={(cotacaoAtiva as any)?.prazo_resposta ?? null}
-            onChange={() => queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] })}
-          />
-        </div>
-      )}
-      {/* Toolbar — search + save only */}
-      <div className="p-3 border-b bg-card flex items-center gap-2 flex-wrap">
-        <div className="relative flex-1 min-w-[140px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="Buscar..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9" />
-        </div>
-        <Button size="sm" variant="outline" onClick={() => navigate("/add-produtos")} className="gap-1"><Plus className="h-4 w-4" /> Produtos</Button>
-        <Button size="sm" onClick={saveAll} className="bg-gradient-to-r from-[hsl(var(--brand-light))] to-[hsl(var(--brand))]"><Save className="h-4 w-4 mr-1" /> Salvar</Button>
-        {!isFromDashboard && isReviewMode && (
-          <Button size="sm" variant="outline" onClick={runAiAnalysis} disabled={aiAnalysisLoading} className="gap-1 text-green-700 dark:text-green-400 border-green-500/30 hover:bg-green-500/5">
-            <Sparkles className="h-4 w-4" /> Análise IA
-          </Button>
-        )}
-        {!isFromDashboard && (
+          <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight">Revisar cotação</h1>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="outline" size="sm" className="gap-1"><MoreHorizontal className="h-4 w-4" /><span className="text-xs">Mais</span></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
@@ -909,17 +859,30 @@ const CotacaoPage = () => {
             <DropdownMenuItem onClick={() => setCancelCotacaoOpen(true)} className="text-destructive focus:text-destructive"><Trash2 className="h-4 w-4 mr-2" /> Excluir cotação</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        )}
-      </div>
-
-      {/* Progress bar */}
-      <div className="px-4 py-2 border-b bg-card/50 flex items-center gap-3">
-        <span className="text-xs text-muted-foreground whitespace-nowrap">
-          {supplierProgress.responded} de {supplierProgress.total} fornecedores responderam
-        </span>
-        <Progress value={supplierProgress.percent} className="h-2 flex-1 bg-muted [&>div]:bg-green-500" />
-        <span className="text-xs font-bold text-muted-foreground">{supplierProgress.percent}%</span>
-      </div>
+        </div>
+        <section aria-label="Resumo da cotação" className="rounded-lg bg-muted/40 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs sm:text-sm">
+            <span className="text-muted-foreground">{cotacaoProdutos.length} produtos · {fornecedores.length} fornecedores</span>
+            <span className="font-semibold text-primary">{supplierProgress.responded} de {supplierProgress.total} respostas · {supplierProgress.percent}%</span>
+          </div>
+          <PrazoCotacaoBadge
+            cotacaoId={cotacaoAtiva.id}
+            prazoIso={(cotacaoAtiva as any)?.prazo_resposta ?? null}
+            onChange={() => queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] })}
+            dataCompleta
+          />
+          <Progress value={supplierProgress.percent} className="h-1.5" aria-label="Progresso das respostas" />
+        </section>
+        <div aria-label="Ferramentas da cotação" className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Buscar produto..." aria-label="Buscar produto" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-10" />
+          </div>
+          <Button size="sm" variant="outline" onClick={() => navigate("/add-produtos")} className="h-10 flex-1 sm:flex-none gap-1.5"><Plus className="h-4 w-4" /> Produtos</Button>
+          <Button size="sm" variant="outline" onClick={runAiAnalysis} disabled={aiAnalysisLoading} className="h-10 flex-1 sm:flex-none gap-1.5"><Sparkles className="h-4 w-4 text-primary" /> Análise IA</Button>
+          <Button size="sm" onClick={saveAll} className="h-10 flex-1 sm:flex-none gap-1.5"><Save className="h-4 w-4" /> Salvar</Button>
+        </div>
+      </header>
 
       {/* Banner: todos os fornecedores responderam */}
       {allRespondedAndCanClose && !isReviewMode && (
@@ -1004,7 +967,7 @@ const CotacaoPage = () => {
       )}
 
       {/* Quick filter + Legend toggle */}
-      <div className="px-4 py-1.5 border-b bg-card/50 flex items-center gap-3">
+      <div className="shrink-0 px-3 sm:px-4 py-2 border-b bg-card/50 flex items-center gap-2">
         <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
           <button
             onClick={() => setFilterSemPreco(false)}
@@ -1039,6 +1002,7 @@ const CotacaoPage = () => {
         </button>
       </div>
 
+      <div className="shrink-0 px-3 py-1 text-[11px] text-muted-foreground sm:px-4">Deslize a matriz para comparar fornecedores.</div>
       <TabelaCotacao
         filteredItems={filteredItems}
         fornecedores={fornecedores}

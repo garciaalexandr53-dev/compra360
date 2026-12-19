@@ -125,3 +125,8 @@
 - [x] Remoção usa o id da mutação, mostra o nome correto e atualiza lista, contadores e percentual na hora.
 - [x] Respostas de fornecedores removidos não contam como ativas; preços preservados para a readição.
 - [x] Validar os nove cenários no celular e desktop com dados simulados, testes e compilação, sem publicar.
+
+## Visual da revisão da cotação
+- [x] Compactar cabeçalho, indicadores, prazo e ferramentas sem ações duplicadas.
+- [x] Melhorar títulos da matriz e preservar coluna fixa, rolagem e ação inferior.
+- [x] Validar celular e computador com dados isolados, testes e compilação, sem publicar.

@@ -149,16 +149,16 @@ const TabelaCotacao = ({
       )}
 
       {/* Table */}
-      <div className="flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="matriz-precos">
         <table className="w-full text-sm border-collapse">
           <thead className="sticky top-0 z-10">
             <tr className="bg-muted">
-              <th className="px-2 py-2 text-left text-[9px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border whitespace-nowrap sticky left-0 bg-muted z-20">
+              <th className="px-2 py-2 text-left text-[11px] font-semibold text-muted-foreground border-b border-border whitespace-nowrap sticky left-0 bg-muted z-20">
                 Produto
               </th>
-              <th className="px-1 py-2 text-center text-[9px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border w-14">Emb</th>
-              <th className="px-1 py-2 text-center text-[9px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border w-10">Fator</th>
-              <th className="px-1 py-2 text-center text-[9px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border w-16">Qt</th>
+              <th className="px-1 py-2 text-center text-[11px] font-semibold text-muted-foreground border-b border-border w-14">Emb.</th>
+              <th className="px-1 py-2 text-center text-[11px] font-semibold text-muted-foreground border-b border-border w-10">Fator</th>
+              <th className="px-1 py-2 text-center text-[11px] font-semibold text-muted-foreground border-b border-border w-16">Qtd.</th>
               {fornecedores.map((f) => {
                 const respState = supplierResponseState(f.id);
                 const dotCls =
@@ -180,13 +180,13 @@ const TabelaCotacao = ({
                     ? "text-orange-600 dark:text-orange-400"
                     : "text-muted-foreground";
                 return (
-                  <th key={f.id} className="px-1 py-2 text-center text-[9px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border whitespace-nowrap min-w-[80px]">
+                  <th key={f.id} className="px-1 py-2 text-center text-[11px] font-semibold text-foreground border-b border-border min-w-[112px] max-w-[160px]">
                     {isReviewMode ? (
                       <Popover>
                         <PopoverTrigger asChild>
-                          <button className="flex items-center justify-center gap-1 w-full hover:text-foreground transition-colors">
+                          <button className="flex items-start justify-center gap-1.5 w-full hover:text-primary transition-colors">
                             <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${dotCls}`} />
-                            <span className="truncate max-w-[70px]">{f.nome}</span>
+                            <span className="whitespace-normal break-words leading-snug">{f.nome}</span>
                           </button>
                         </PopoverTrigger>
                         <PopoverContent className="w-56 p-3" align="center">
@@ -212,14 +212,14 @@ const TabelaCotacao = ({
                     ) : (
                       <div className="flex items-center justify-center gap-1">
                         <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${dotCls}`} />
-                        <span className="truncate max-w-[70px]">{f.nome}</span>
+                        <span className="whitespace-normal break-words leading-snug">{f.nome}</span>
                       </div>
                     )}
                   </th>
                 );
               })}
-              <th className="px-2 py-2 text-right text-[9px] font-bold uppercase tracking-wider text-primary border-b border-border">Min</th>
-              <th className="px-2 py-2 text-right text-[9px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border">Total</th>
+              <th className="px-2 py-2 text-right text-[11px] font-semibold text-primary border-b border-border">Menor</th>
+              <th className="px-2 py-2 text-right text-[11px] font-semibold text-muted-foreground border-b border-border">Total</th>
             </tr>
           </thead>
           <tbody>

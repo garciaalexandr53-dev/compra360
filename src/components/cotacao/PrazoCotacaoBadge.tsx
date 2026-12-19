@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { format } from "date-fns";
 import { Clock, Pencil } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
@@ -16,9 +17,10 @@ interface Props {
   cotacaoId: string;
   prazoIso: string | null | undefined;
   onChange?: () => void;
+  dataCompleta?: boolean;
 }
 
-const PrazoCotacaoBadge = ({ cotacaoId, prazoIso, onChange }: Props) => {
+const PrazoCotacaoBadge = ({ cotacaoId, prazoIso, onChange, dataCompleta = false }: Props) => {
   const [open, setOpen] = useState(false);
   const [time, setTime] = useState(prazoIso ? toTimeInputValue(prazoIso) : "18:00");
   const [semPrazo, setSemPrazo] = useState(!prazoIso);
@@ -68,7 +70,11 @@ const PrazoCotacaoBadge = ({ cotacaoId, prazoIso, onChange }: Props) => {
     performSave(iso);
   };
 
-  const label = prazoIso
+  const label = dataCompleta
+    ? prazoIso
+      ? `Prazo: ${format(new Date(prazoIso), "dd/MM/yyyy 'às' HH'h'mm")}`
+      : "Sem prazo definido"
+    : prazoIso
     ? remaining.expired
       ? `⏰ ${formatHoraLocal(prazoIso)} · expirado`
       : `⏰ ${formatHoraLocal(prazoIso)} · ${remaining.label}`
@@ -79,15 +85,20 @@ const PrazoCotacaoBadge = ({ cotacaoId, prazoIso, onChange }: Props) => {
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
-            className={`inline-flex items-center gap-1.5 text-xs sm:text-sm px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
-              prazoIso && remaining.expired
+            aria-label={dataCompleta ? "Editar prazo" : undefined}
+            className={`inline-flex items-center gap-1.5 text-xs sm:text-sm rounded-lg font-medium transition-colors ${dataCompleta ? "max-w-full py-1 text-foreground hover:bg-muted" : "px-2.5 py-1.5 border"} ${
+              dataCompleta ? "" : prazoIso && remaining.expired
                 ? "bg-red-50 border-red-200 text-red-700 dark:bg-red-950/30 dark:border-red-900 dark:text-red-300"
                 : prazoIso
                 ? "bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-900 dark:text-amber-200"
                 : "bg-muted border-border text-muted-foreground hover:bg-accent"
             }`}
           >
-            <span className="truncate max-w-[180px] sm:max-w-none">{label}</span>
+            {dataCompleta && <Clock className="h-4 w-4 shrink-0 text-primary" />}
+            <span className={dataCompleta ? "min-w-0 text-left" : "truncate max-w-[180px] sm:max-w-none"}>
+              <span className={dataCompleta ? "block" : undefined}>{label}</span>
+              {dataCompleta && prazoIso && <span className={`block text-[11px] ${remaining.expired ? "text-destructive" : "text-muted-foreground"}`}>{remaining.expired ? "Prazo encerrado" : `Restam ${remaining.label}`}</span>}
+            </span>
             <Pencil className="h-3 w-3 opacity-60 shrink-0" />
           </button>
         </PopoverTrigger>
