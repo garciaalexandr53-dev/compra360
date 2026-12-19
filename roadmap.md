@@ -135,3 +135,8 @@
 - [x] Adicionar seletor e cards compartilhando edição, preços, classificação e totais da matriz.
 - [x] Validar alternância, expansão, filtros e edições em cotações pequenas/extensas no celular e computador.
 - [x] Executar suíte completa e conferir compilação, sem dados reais nem publicação.
+
+## Refinamentos Por produto
+- [x] Prefixo monetário, referência por unidade e segundo menor sem selo, preservando matriz.
+- [x] Validar último subtotal e edição simultânea de quantidade/preço antes de Salvar.
+- [x] Executar testes e conferir compilação, sem publicar.

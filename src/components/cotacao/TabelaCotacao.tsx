@@ -171,7 +171,7 @@ const TabelaCotacao = ({
       )}
 
       {/* Table */}
-      <div className="min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="matriz-precos">
+      <div className={`min-h-0 flex-1 overflow-auto overscroll-contain ${porProduto ? "pb-[max(1rem,env(safe-area-inset-bottom))] scroll-pb-4" : ""}`} data-testid="matriz-precos">
         <table className={porProduto ? "block w-full text-sm p-3" : "w-full text-sm border-collapse"}>
           <thead className={porProduto ? "hidden" : "sticky top-0 z-10"}>
             <tr className="bg-muted">
@@ -375,6 +375,9 @@ const TabelaCotacao = ({
                       }}
                     />
                   </td>
+                  {porProduto && <td className="col-span-3 block pb-2 text-[11px] text-muted-foreground">
+                    Preços por unidade · {fator} {fator === 1 ? "unidade" : "unidades"} por {embalagem}
+                  </td>}
                   {orderedSuppliers.map((f, supplierIndex) => {
                     const rawVal = localPrices[cp.id]?.[f.id]?.replace(",", ".").replace(/[^0-9.]/g, "");
                     const numVal = rawVal ? parseFloat(rawVal) : null;
@@ -411,6 +414,7 @@ const TabelaCotacao = ({
                           </span>
                         </div>}
                         <div className="relative inline-flex items-center">
+                          {porProduto && <span className={`text-xs font-mono ${isMin ? "price-best" : isSecond ? "price-second" : "text-muted-foreground"}`}>R$</span>}
                           <Input
                             aria-label={`Preço de ${getCotacaoNome(cp)} — ${f.nome}`}
                             type="text"
@@ -423,7 +427,7 @@ const TabelaCotacao = ({
                             title={isReviewMode ? "Toque para corrigir o preço" : undefined}
                           />
                           {isTieMin && <span className="absolute -top-1.5 -right-1 bg-gradient-to-r from-[hsl(var(--brand-light))] to-[hsl(var(--brand))] text-white text-[6.5px] font-extrabold px-1 rounded">EMP</span>}
-                          {isSecond && <span className="absolute -top-1.5 -right-1 bg-gradient-to-r from-amber-500 to-amber-600 text-white text-[6px] font-extrabold px-1 rounded">2º</span>}
+                          {isSecond && !porProduto && <span className="absolute -top-1.5 -right-1 bg-gradient-to-r from-amber-500 to-amber-600 text-white text-[6px] font-extrabold px-1 rounded">2º</span>}
                           {histAlert === "low" && (
                             <Tooltip>
                               <TooltipTrigger asChild>
