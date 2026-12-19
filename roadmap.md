@@ -1,5 +1,11 @@
 # Roadmap
 
+## Confirmação de estratégia aplicada
+- [x] Identificar todas as ações do botão intermediário e preservar expansão e acesso aos pedidos.
+- [x] Substituir a comemoração de otimização por confirmação discreta, sem indicadores duplicados.
+- [x] Validar estratégias, singular/plural, expansão e ausência de envio com dados simulados no celular e computador.
+- [x] Executar suíte e conferir compilação, sem publicar e sem alterar a comemoração final.
+
 ## Cabeçalho e área de envio da Análise
 - [x] Compactar resumo, loja, indicadores e progresso sem banners redundantes.
 - [x] Resumir estratégia, total, fornecedores, pendências e texto contextual de envio.

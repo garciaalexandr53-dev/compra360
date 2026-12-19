@@ -14,7 +14,6 @@ import { toast } from "sonner";
 import { Loader2, CheckCircle2, Printer, FileText, MessageSquare, ChevronDown, Smartphone, ArrowLeft, Zap, SlidersHorizontal, TrendingUp, Sparkles, RefreshCw, AlertTriangle, Check, ArrowRightLeft, Send } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import NegociacaoModal from "@/components/analise/NegociacaoModal";
-import CelebracaoScreen from "@/components/analise/CelebracaoScreen";
 import SendOrdersModal from "@/components/dashboard/SendOrdersModal";
 import { generateScenarios, analyzeGaps, aplicarRemanejos, sugerirRemanejo, contarFornecedoresComPrecoValido, type Scenario, type ScenarioItem, type GapAnalysis } from "@/lib/scenarios";
 import { destinosDosRemanejos, semRemanejosDaOrigem, type Remanejos } from "@/lib/remanejos";
@@ -77,9 +76,7 @@ const AnalisePage = () => {
   const [remanejarGap, setRemanejarGap] = useState<GapAnalysis | null>(null);
   const [salvandoRemanejo, setSalvandoRemanejo] = useState(false);
 
-  // Celebration screen
-  const [showCelebracao, setShowCelebracao] = useState(false);
-  const [celebracaoData, setCelebracaoData] = useState<{ name: string; total: number; economia: number; numForn: number } | null>(null);
+  const [estrategiaAplicada, setEstrategiaAplicada] = useState<{ cotacaoId: string; estrategiaId: string; nome: string } | null>(null);
 
   // AI explanation per scenario
   const [expandedExplanation, setExpandedExplanation] = useState<string | null>(null);
@@ -356,17 +353,16 @@ const AnalisePage = () => {
       queryClient.invalidateQueries({ queryKey: ["pedidos"] });
       definirFechamento({ ...fechamento, estrategiaId: base.id, aplicada: true });
       
-      // Show celebration screen
-      const econVsMedia = calcularEconomiaVsMedia(scenario, mediasCotadas).economia;
-      setCelebracaoData({
-        name: allScenarioCards.find(c => c.scenario.id === scenario.id)?.displayName || scenario.nome,
-        total: scenario.totalGeral,
-        economia: econVsMedia,
-        numForn: scenario.numFornecedores,
+      setEstrategiaAplicada({
+        cotacaoId: cotacaoAtiva.id,
+        estrategiaId: base.id,
+        nome: allScenarioCards.find(c => c.scenario.id === scenario.id)?.displayName || scenario.nome,
       });
-      setShowCelebracao(true);
-      
-      toast.success("✅ Estratégia aplicada com sucesso");
+      setOrdersOpen(true);
+      // Preserva a expansão e o acesso antes executados ao fechar a comemoração.
+      setTimeout(() => {
+        document.getElementById("pedidos-section")?.scrollIntoView({ behavior: "smooth" });
+      }, 100);
     } catch (e: any) {
       toast.error(e.message || "Erro ao aplicar cenário");
     } finally {
@@ -886,6 +882,7 @@ const AnalisePage = () => {
   const effectiveSelectedId = activeScenarioId || allScenarioCards[0]?.scenario.id;
   const nomeEstrategiaSelecionada = allScenarioCards.find(c => c.scenario.id === effectiveSelectedId)?.displayName || selectedScenario?.nome || "Estratégia selecionada";
   const mostrarResumoEnvio = !!selectedScenario && fornecedoresComPedido.length > 0;
+  const mostrarConfirmacaoEstrategia = estrategiaAplicada?.cotacaoId === cotacaoAtiva?.id && estrategiaAplicada?.estrategiaId === appliedScenarioId;
 
   // ---- RENDER ----
   return (
@@ -1311,10 +1308,20 @@ const AnalisePage = () => {
         )}
 
         {/* 8. REVISÃO DOS PEDIDOS */}
+        {mostrarConfirmacaoEstrategia && (
+          <div id="pedidos-section" role="status" className="scroll-mt-20 flex items-center gap-3 rounded-xl border border-[hsl(var(--success)/0.3)] bg-[hsl(var(--success)/0.08)] p-3">
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-[hsl(var(--success))]" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">Estratégia aplicada</p>
+              <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                {estrategiaAplicada.nome} · {fornecedoresComPedido.length} {fornecedoresComPedido.length === 1 ? "pedido pronto" : "pedidos prontos"} para envio
+              </p>
+            </div>
+          </div>
+        )}
         {fornecedoresComPedido.length > 0 && (
-          <section aria-label="Revisão dos pedidos" className="rounded-xl border bg-card">
+          <section id={mostrarConfirmacaoEstrategia ? undefined : "pedidos-section"} aria-label="Revisão dos pedidos" className="scroll-mt-20 rounded-xl border bg-card">
             <Collapsible open={ordersOpen} onOpenChange={setOrdersOpen}>
-              <div id="pedidos-section"></div>
               <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 p-3 text-left hover:bg-muted/30 transition-colors">
                 <span className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground">
                   Revisar pedidos
@@ -1587,23 +1594,6 @@ const AnalisePage = () => {
       />
       <PlanosModal open={showPlanos} onClose={() => setShowPlanos(false)} />
 
-      {/* Celebration Screen */}
-      {showCelebracao && celebracaoData && (
-        <CelebracaoScreen
-          strategiaName={celebracaoData.name}
-          totalCompra={celebracaoData.total}
-          economiaVsMedia={celebracaoData.economia}
-          numFornecedores={celebracaoData.numForn}
-          onDismiss={() => {
-            setShowCelebracao(false);
-            setOrdersOpen(true);
-            // Scroll to orders after a tick
-            setTimeout(() => {
-              document.getElementById("pedidos-section")?.scrollIntoView({ behavior: "smooth" });
-            }, 100);
-          }}
-        />
-      )}
     </div>
   );
 };

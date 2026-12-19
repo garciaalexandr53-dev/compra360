@@ -5,18 +5,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AnalisePage from "./AnalisePage";
 import { salvarFechamento, carregarFechamento } from "@/lib/ajustesPedidos";
 
-const mocks = vi.hoisted(() => ({ salvar: vi.fn(), update: vi.fn(), del: vi.fn(), dados: {} as Record<string, any[]> }));
+const mocks = vi.hoisted(() => ({ salvar: vi.fn(), update: vi.fn(), insert: vi.fn(), insertError: null as null | { message: string }, del: vi.fn(), dados: {} as Record<string, any[]> }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-test", email: "teste@example.com" } }) }));
 vi.mock("@/hooks/useLojaAtiva", () => ({ useLojaAtiva: () => ({ lojaAtiva: { id: "loja-test", nome: "Loja Teste" } }) }));
 vi.mock("@/components/FeatureGate", () => ({ useFeatureCheck: () => ({ checkPlan: () => true, showPlanos: false, setShowPlanos: vi.fn() }) }));
 vi.mock("@/lib/pedidoItens", () => ({ salvarPedidoEnviado: mocks.salvar, cabecalhoAtualizado: () => "" }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: (table: string) => {
+  let inserting = false;
   const chain: any = { select: () => chain, eq: () => chain, in: () => chain, order: () => chain, limit: () => chain,
     maybeSingle: async () => ({ data: null, error: null }),
     update: (p: any) => { mocks.update(table, p); return chain; },
     delete: () => { mocks.del(table); return chain; },
-    insert: () => chain,
-    then: (resolve: any) => Promise.resolve({ data: mocks.dados[table] || [], error: null }).then(resolve) };
+    insert: (p: any) => { inserting = true; mocks.insert(table, p); return chain; },
+    then: (resolve: any) => Promise.resolve({ data: mocks.dados[table] || [], error: inserting ? mocks.insertError : null }).then(resolve) };
   return chain;
 } } }));
 vi.mock("@/components/dashboard/SendOrdersModal", () => ({ default: () => null }));
@@ -25,7 +26,7 @@ vi.mock("@/components/PlanosModal", () => ({ default: () => null }));
 vi.mock("@/components/analise/CelebracaoScreen", () => ({ default: () => null }));
 vi.mock("@/components/analise/PainelMovimentacoes", () => ({ default: () => null }));
 
-function abrir(status = "rascunho", opcoes: { reaberta?: boolean; ajustes?: Record<string, { quantidade?: number; excluido?: boolean }> } = {}) {
+function abrir(status = "rascunho", opcoes: { reaberta?: boolean; aplicada?: boolean; abrirPedidos?: boolean; ajustes?: Record<string, { quantidade?: number; excluido?: boolean }> } = {}) {
   const fornecedores = [ { id: "A", nome: "Atacado A", pedido_minimo: 150 }, { id: "B", nome: "Atacado B", pedido_minimo: 0 } ];
   const produtos = [ { id: "arroz", nome: "Arroz", quantidade: 2, fator_embalagem: 12, tipo_embalagem: "cx" }, { id: "sal", nome: "Sal", quantidade: 2, fator_embalagem: 1, tipo_embalagem: "un" } ];
   const precos = [{ cotacao_produto_id: "arroz", fornecedor_id: "A", preco: 5 }, { cotacao_produto_id: "arroz", fornecedor_id: "B", preco: 6 }, { cotacao_produto_id: "sal", fornecedor_id: "B", preco: 3 }];
@@ -38,16 +39,52 @@ function abrir(status = "rascunho", opcoes: { reaberta?: boolean; ajustes?: Reco
   client.setQueryData(["cotacao-produtos", "cot-test"], produtos);
   client.setQueryData(["precos", "cot-test"], precos);
   client.setQueryData(["pedidos", "status-fechamento", "cot-test"], pedidos);
-  salvarFechamento("cot-test", { estrategiaId: "melhor-preco", aplicada: true, ajustes: opcoes.ajustes || {} });
+  salvarFechamento("cot-test", { estrategiaId: "melhor-preco", aplicada: opcoes.aplicada ?? true, ajustes: opcoes.ajustes || {} });
   render(<MemoryRouter><QueryClientProvider client={client}><AnalisePage /></QueryClientProvider></MemoryRouter>);
-  fireEvent.click(screen.getByRole("button", { name: /Revisar pedidos/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Consultar produtos de Atacado A" }));
+  if (opcoes.abrirPedidos !== false) {
+    fireEvent.click(screen.getByRole("button", { name: /Revisar pedidos/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Consultar produtos de Atacado A" }));
+  }
   return client;
 }
 
 describe("ajuste na tela real de Pedidos Prontos", () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.salvar.mockResolvedValue({ numero: 1, atualizado: false }); vi.spyOn(window, "open").mockImplementation(() => null); });
+  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.insertError = null; mocks.salvar.mockResolvedValue({ numero: 1, atualizado: false }); vi.spyOn(window, "open").mockImplementation(() => null); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  it("aplicar preserva geração, seleção, invalidação e expansão sem despachar pedidos", async () => {
+    const scroll = vi.fn();
+    const originalScroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = abrir("rascunho", { aplicada: false, abrirPedidos: false });
+    const invalidar = vi.spyOn(client, "invalidateQueries");
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar automaticamente" }));
+    await waitFor(() => expect(carregarFechamento("cot-test").aplicada).toBe(true));
+    expect(carregarFechamento("cot-test").estrategiaId).toBe("melhor-preco");
+    expect(mocks.insert).toHaveBeenCalledWith("pedidos", expect.objectContaining({ fornecedor_id: "A", total: 120, status: "rascunho" }));
+    expect(mocks.insert).toHaveBeenCalledWith("pedidos", expect.objectContaining({ fornecedor_id: "B", total: 6, status: "rascunho" }));
+    expect(invalidar).toHaveBeenCalledWith({ queryKey: ["pedidos"] });
+    expect(screen.getByRole("button", { name: /Revisar pedidos/ })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: /Revisar pedidos/ }));
+    expect(screen.getByRole("button", { name: /Revisar pedidos/ })).toHaveAttribute("aria-expanded", "false");
+    expect(mocks.salvar).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ behavior: "smooth" }));
+    Element.prototype.scrollIntoView = originalScroll;
+  });
+  it("falha na criação mantém a estratégia não aplicada e a revisão recolhida, sem confirmação de sucesso", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    mocks.insertError = { message: "Falha simulada na criação" };
+    abrir("rascunho", { aplicada: false, abrirPedidos: false });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar automaticamente" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aplicar automaticamente" })).toBeEnabled());
+    expect(mocks.insert).toHaveBeenCalledTimes(1);
+    expect(carregarFechamento("cot-test").aplicada).toBe(false);
+    expect(screen.getByRole("button", { name: /Revisar pedidos/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Estratégia aplicada")).not.toBeInTheDocument();
+    expect(mocks.salvar).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
+  });
   it("envia a atualização com a emissão original, não com a data atual", async () => {
     mocks.salvar.mockResolvedValue({ numero: 1072, atualizado: true, createdAt: "2026-12-16T13:00:00.000Z" });
     abrir();
