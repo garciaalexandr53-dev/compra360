@@ -34,19 +34,19 @@ const row = (overrides: Partial<InsightRow> = {}): InsightRow => ({
 });
 
 describe("historicoInsights", () => {
-  it("computeKPIs agrega total, ticket médio e únicos", () => {
+  it("computeKPIs usa o total comprado e o ticket dos pedidos enviados, não o menor preço", () => {
     const cotacoes = [cot("1", 200), cot("2", 300)];
     const rows = [
       row({ cotacaoId: "1", produtoNome: "Arroz", fornecedor: "Forn A", total: 200 }),
       row({ cotacaoId: "2", produtoNome: "Feijão", fornecedor: "Forn B", total: 300 }),
     ];
-    const k = computeKPIs(cotacoes, rows, 50);
+    const k = computeKPIs(cotacoes, rows, { totalComprado: 180, cotacoesComPedido: 1, ticketMedio: 180 });
     expect(k.cotacoes).toBe(2);
-    expect(k.totalGeral).toBe(500);
-    expect(k.ticketMedio).toBe(250);
+    expect(k.totalGeral).toBe(180);
+    expect(k.ticketMedio).toBe(180);
+    expect(k.cotacoesComPedido).toBe(1);
     expect(k.produtosUnicos).toBe(2);
     expect(k.fornecedoresUnicos).toBe(2);
-    expect(k.economiaEstimada).toBe(50);
   });
 
   it("buildFornecedorRanking ordena por total ganho e calcula taxa sobre itens cotados", () => {

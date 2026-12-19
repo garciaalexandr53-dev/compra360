@@ -183,4 +183,4 @@
 - [x] Etapa B (produção): migração aplicada em 19/12/2026 (`drizzle/migrations/0007_etapa_b_economia_historica.sql`, idêntica a `scripts/etapa-b/migracao.sql`); validada com cotação de teste isolada, já apagada; nenhum preenchimento retroativo.
 - [x] Etapa B (app): conclusão transacional nos quatro pontos de finalização; Compra finalizada, Painel, Insights e cartão de teste leem o registro congelado quando válido e identificam o valor calculado na hora. Não publicado.
 - [ ] Compras antigas: preenchimento "reconstruído" — autorização separada.
-- [ ] Total histórico que soma pedidos em rascunho (aguarda autorização).
+- [x] Totais históricos: lista, detalhes, Insights, ranking e exportações só com pedidos enviados (`src/lib/comprasHistorico.ts`); validação em `scripts/totais-historico/`. Não publicado.

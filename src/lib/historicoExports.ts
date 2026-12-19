@@ -19,6 +19,10 @@ export interface ExportPedidoForn {
   fornecedor: string;
   itens: ExportRow[];
   total: number;
+  /** Grupo teórico pelo menor preço cotado: referência, não é pedido enviado. */
+  referencia?: boolean;
+  /** Pedido enviado antigo sem lista gravada: o valor é o registrado e os itens são estimados. */
+  itensEstimados?: boolean;
 }
 
 export interface ExportCotacaoMeta {
@@ -27,7 +31,8 @@ export interface ExportCotacaoMeta {
   finalizada_at?: string | null;
   status: string;
   loja_nome?: string | null;
-  total_pedido: number;
+  /** Valor dos pedidos enviados, confirmados e recebidos; null quando não houve pedido enviado. */
+  total_pedido: number | null;
   produtos_count: number;
   fornecedores_count: number;
 }
@@ -48,6 +53,38 @@ async function loadLogoDataUrl(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+export const SEM_PEDIDO_ENVIADO = "Sem pedido enviado";
+export const ROTULO_TOTAL_COMPRADO = "Total dos pedidos enviados";
+export const ROTULO_REFERENCIA = "Menores preços cotados (referência — não são pedidos enviados)";
+export const NOTA_ITENS_ESTIMADOS = "Valor registrado no pedido. Itens não registrados; lista estimada pelo menor preço.";
+
+/** Valor comprado para exibição: nunca R$ 0,00 quando não houve pedido enviado. */
+export const textoTotalComprado = (total: number | null | undefined) =>
+  total == null ? SEM_PEDIDO_ENVIADO : formatBRL(total);
+
+/** Separa os pedidos enviados dos grupos teóricos de referência. */
+export function separarGrupos(pedidos: ExportPedidoForn[]) {
+  return { enviados: pedidos.filter((g) => !g.referencia), referencia: pedidos.filter((g) => g.referencia) };
+}
+
+/** Total comprado por fornecedor entre várias cotações, só com pedidos enviados. */
+export function totalPorFornecedor(cotacoes: { meta: { nome: string }; pedidos: ExportPedidoForn[] }[]) {
+  const agg = new Map<string, { total: number; pedidos: number; cots: Set<string> }>();
+  cotacoes.forEach((c, i) => {
+    for (const g of c.pedidos) {
+      if (g.referencia) continue;
+      if (!agg.has(g.fornecedor)) agg.set(g.fornecedor, { total: 0, pedidos: 0, cots: new Set() });
+      const e = agg.get(g.fornecedor)!;
+      e.total += g.total;
+      e.pedidos += 1;
+      e.cots.add(`${i}:${c.meta.nome}`);
+    }
+  });
+  return Array.from(agg.entries())
+    .map(([nome, e]) => ({ nome, cotacoes: e.cots.size, pedidos: e.pedidos, total: Math.round(e.total * 100) / 100 }))
+    .sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
 }
 
 function safeFile(name: string) {
@@ -73,9 +110,10 @@ export function exportCotacaoToExcel(
     ["Unidade", meta.loja_nome || "—"],
     ["Produtos", meta.produtos_count],
     ["Fornecedores que responderam", meta.fornecedores_count],
-    ["Total do pedido", meta.total_pedido],
+    [ROTULO_TOTAL_COMPRADO, meta.total_pedido ?? SEM_PEDIDO_ENVIADO],
     [],
-    ["Produto", "Embalagem", "Fator", "Qtd", "Fornecedor escolhido", "Preço un.", "Total"],
+    [ROTULO_REFERENCIA],
+    ["Produto", "Embalagem", "Fator", "Qtd", "Fornecedor com menor preço", "Menor preço un.", "Total (referência)"],
     ...rows.map((r) => [
       r.nome,
       r.embalagem,
@@ -86,26 +124,33 @@ export function exportCotacaoToExcel(
       r.total ?? "—",
     ]),
     [],
-    ["", "", "", "", "", "TOTAL GERAL", rows.reduce((a, r) => a + (r.total || 0), 0)],
+    ["", "", "", "", "", "TOTAL PELO MENOR PREÇO (REFERÊNCIA)", rows.reduce((a, r) => a + (r.total || 0), 0)],
   ];
   const wsResumo = XLSX.utils.aoa_to_sheet(resumoData);
   wsResumo["!cols"] = [{ wch: 36 }, { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 28 }, { wch: 14 }, { wch: 14 }];
   XLSX.utils.book_append_sheet(wb, wsResumo, "Resumo");
 
-  // Sheet 2: Pedidos por fornecedor
-  if (pedidos.length) {
-    const data: any[][] = [["Fornecedor", "Produto", "Embalagem", "Qtd", "Preço un.", "Total"]];
-    for (const g of pedidos) {
+  // Sheet 2: Pedidos enviados por fornecedor; Sheet 3: grupos teóricos (referência)
+  const grupos = separarGrupos(pedidos);
+  const folhaGrupos = (lista: ExportPedidoForn[], titulo: string, rotuloTotal: string, nome: string) => {
+    if (!lista.length) return;
+    const data: any[][] = [[titulo], [], ["Fornecedor", "Produto", "Embalagem", "Qtd", "Preço un.", "Total"]];
+    for (const g of lista) {
+      if (g.itensEstimados) data.push([g.fornecedor, NOTA_ITENS_ESTIMADOS]);
       for (const it of g.itens) {
-        data.push([g.fornecedor, it.nome, it.embalagem, it.qtd, it.precoUnit ?? "—", it.total ?? "—"]);
+        data.push(g.itensEstimados
+          ? [g.fornecedor, it.nome, it.embalagem, it.qtd, "—", "—"]
+          : [g.fornecedor, it.nome, it.embalagem, it.qtd, it.precoUnit ?? "—", it.total ?? "—"]);
       }
-      data.push(["", "", "", "", `Subtotal ${g.fornecedor}`, g.total]);
+      data.push(["", "", "", "", `${rotuloTotal} ${g.fornecedor}`, g.total]);
       data.push([]);
     }
     const ws = XLSX.utils.aoa_to_sheet(data);
     ws["!cols"] = [{ wch: 24 }, { wch: 36 }, { wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }];
-    XLSX.utils.book_append_sheet(wb, ws, "Pedidos por fornecedor");
-  }
+    XLSX.utils.book_append_sheet(wb, ws, nome);
+  };
+  folhaGrupos(grupos.enviados, `Pedidos enviados — ${ROTULO_TOTAL_COMPRADO.toLowerCase()}: ${textoTotalComprado(meta.total_pedido)}`, "Valor do pedido", "Pedidos por fornecedor");
+  folhaGrupos(grupos.referencia, ROTULO_REFERENCIA, "Subtotal (referência)", "Menores preços (referência)");
 
   // Sheet: Itens sem preço (nenhum fornecedor cotou)
   const semPreco = rows.filter((r) => r.precoUnit == null);
@@ -123,7 +168,7 @@ export function exportCotacaoToExcel(
 
   // Sheet 3: Todos os preços
 
-  const precosData: any[][] = [["Produto", "Fornecedor", "Preço", "Vencedor?"]];
+  const precosData: any[][] = [["Produto", "Fornecedor", "Preço", "Menor preço?"]];
   for (const r of rows) {
     if (!r.allPrecos.length) {
       precosData.push([r.nome, "—", "—", ""]);
@@ -186,7 +231,7 @@ export async function exportCotacaoToPdf(
   const lineB = [
     `Produtos: ${meta.produtos_count}`,
     `Fornecedores: ${meta.fornecedores_count}`,
-    `Total: ${formatBRL(meta.total_pedido)}`,
+    meta.total_pedido != null ? `${ROTULO_TOTAL_COMPRADO}: ${formatBRL(meta.total_pedido)}` : SEM_PEDIDO_ENVIADO,
   ].join("  ·  ");
   // Wrap defensively in case of very long unit names
   const wrappedA = doc.splitTextToSize(lineA, pageW - 72);
@@ -197,30 +242,35 @@ export async function exportCotacaoToPdf(
   y += wrappedB.length * 11 + 6;
   doc.setTextColor(0);
 
-  // Pedidos por fornecedor
-  if (pedidos.length) {
-    let cursor = y + 18;
+  // Pedidos enviados por fornecedor e, à parte, os grupos teóricos de referência
+  const grupos = separarGrupos(pedidos);
+  const secao = (lista: ExportPedidoForn[], titulo: string, cor: [number, number, number]) => {
+    if (!lista.length) return;
+    let cursor = ((doc as any).lastAutoTable?.finalY ?? y) + 18;
     if (cursor > 720) {
       doc.addPage();
       cursor = 40;
     }
     doc.setFontSize(11);
     doc.setFont("helvetica", "bold");
-    doc.text("Pedidos por fornecedor", 36, cursor);
+    doc.text(titulo, 36, cursor);
     cursor += 8;
 
-    for (const g of pedidos) {
+    for (const g of lista) {
       autoTable(doc, {
         startY: cursor + 6,
         head: [[g.fornecedor, "", "", formatBRL(g.total)]],
-        body: g.itens.map((it) => [
-          it.nome,
-          `${it.qtd} × ${it.embalagem}${it.fator > 1 ? ` c/${it.fator} (${it.qtd * it.fator} un)` : ""}`,
-          it.precoUnit != null ? formatBRL(it.precoUnit) : "—",
-          it.total != null ? formatBRL(it.total) : "—",
-        ]),
+        body: [
+          ...(g.itensEstimados ? [[{ content: NOTA_ITENS_ESTIMADOS, colSpan: 4, styles: { fontStyle: "italic" as const, textColor: 110 } }]] : []),
+          ...g.itens.map((it) => [
+            it.nome,
+            `${it.qtd} × ${it.embalagem}${it.fator > 1 ? ` c/${it.fator} (${it.qtd * it.fator} un)` : ""}`,
+            !g.itensEstimados && it.precoUnit != null ? formatBRL(it.precoUnit) : "—",
+            !g.itensEstimados && it.total != null ? formatBRL(it.total) : "—",
+          ]),
+        ] as any,
         styles: { fontSize: 8.5, cellPadding: 3.5 },
-        headStyles: { fillColor: [60, 80, 110], textColor: 255 },
+        headStyles: { fillColor: cor, textColor: 255 },
         columnStyles: {
           0: { cellWidth: 220 },
           2: { halign: "right" },
@@ -230,7 +280,9 @@ export async function exportCotacaoToPdf(
       });
       cursor = (doc as any).lastAutoTable.finalY + 6;
     }
-  }
+  };
+  secao(grupos.enviados, "Pedidos por fornecedor", [60, 80, 110]);
+  secao(grupos.referencia, ROTULO_REFERENCIA, [130, 130, 130]);
 
   // Itens sem preço
   const semPrecoPdf = rows.filter((r) => r.precoUnit == null);
@@ -291,11 +343,15 @@ export function printCotacao(
   const w = window.open("", "_blank", "width=900,height=700");
   if (!w) return;
 
-  const pedidosHtml = pedidos.map((g) => `
+  const grupos = separarGrupos(pedidos);
+  const gruposHtml = (lista: ExportPedidoForn[]) => lista.map((g) => `
     <div class="pf">
       <div class="pf-h"><span>${escapeHtml(g.fornecedor)}</span><span class="mono b">${formatBRL(g.total)}</span></div>
-      <ul>${g.itens.map((it) => `<li><span>${escapeHtml(it.nome)} <small>(${it.qtd})</small></span><span class="mono">${formatBRL(it.total || 0)}</span></li>`).join("")}</ul>
+      ${g.itensEstimados ? `<div class="meta">${NOTA_ITENS_ESTIMADOS}</div>` : ""}
+      <ul>${g.itens.map((it) => `<li><span>${escapeHtml(it.nome)} <small>(${it.qtd})</small></span><span class="mono">${g.itensEstimados ? "" : formatBRL(it.total || 0)}</span></li>`).join("")}</ul>
     </div>`).join("");
+  const pedidosHtml = gruposHtml(grupos.enviados);
+  const referenciaHtml = gruposHtml(grupos.referencia);
 
   const semPrecoPrint = rows.filter((r) => r.precoUnit == null);
   const semPrecoHtml = semPrecoPrint.map((r) => `
@@ -342,10 +398,11 @@ export function printCotacao(
     Criada em: ${formatDateTime(meta.created_at)}${meta.finalizada_at ? ` · Finalizada em: ${formatDateTime(meta.finalizada_at)}` : ""} · Status: ${escapeHtml(meta.status)}
     ${meta.loja_nome ? ` · Unidade: ${escapeHtml(meta.loja_nome)}` : ""}
     · Produtos: ${meta.produtos_count} · Fornecedores: ${meta.fornecedores_count}
-    · <b>Total: ${formatBRL(meta.total_pedido)}</b>
+    · <b>${meta.total_pedido != null ? `${ROTULO_TOTAL_COMPRADO}: ${formatBRL(meta.total_pedido)}` : SEM_PEDIDO_ENVIADO}</b>
   </div>
 
-  ${pedidos.length ? `<h2>Pedidos por fornecedor</h2>${pedidosHtml}` : ""}
+  ${grupos.enviados.length ? `<h2>Pedidos por fornecedor</h2>${pedidosHtml}` : ""}
+  ${grupos.referencia.length ? `<h2>${escapeHtml(ROTULO_REFERENCIA)}</h2>${referenciaHtml}` : ""}
 
   ${semPrecoPrint.length ? `<h2>Itens sem preço (${semPrecoPrint.length})</h2>
   <div class="meta" style="margin-bottom:6px">Nenhum fornecedor informou preço para estes itens, então eles não entraram em nenhum pedido.</div>
@@ -399,10 +456,10 @@ export function exportConsolidadoToExcel(
     ["Loja", summary.lojaLabel || "Todas"],
     ["Total de cotações", summary.totalCotacoes],
     ["Total de produtos (linhas)", summary.totalProdutos],
-    ["Total de fornecedores únicos", summary.totalFornecedores],
-    ["Valor total consolidado", summary.totalGeral],
+    ["Fornecedores com pedido enviado", summary.totalFornecedores],
+    [ROTULO_TOTAL_COMPRADO, summary.totalGeral],
     [],
-    ["Cotação", "Data", "Status", "Loja", "Produtos", "Fornecedores", "Total"],
+    ["Cotação", "Data", "Status", "Loja", "Produtos", "Fornecedores que responderam", ROTULO_TOTAL_COMPRADO],
     ...cotacoes.map((c) => [
       c.meta.nome,
       formatDateTime(c.meta.created_at),
@@ -410,10 +467,10 @@ export function exportConsolidadoToExcel(
       c.meta.loja_nome || "—",
       c.meta.produtos_count,
       c.meta.fornecedores_count,
-      c.meta.total_pedido,
+      c.meta.total_pedido ?? SEM_PEDIDO_ENVIADO,
     ]),
     [],
-    ["", "", "", "", "", "TOTAL CONSOLIDADO", summary.totalGeral],
+    ["", "", "", "", "", "TOTAL DOS PEDIDOS ENVIADOS", summary.totalGeral],
   ];
   const wsResumo = XLSX.utils.aoa_to_sheet(resumo);
   wsResumo["!cols"] = [
@@ -429,7 +486,8 @@ export function exportConsolidadoToExcel(
 
   // Sheet 2: Itens detalhados (todas cotações)
   const itens: any[][] = [
-    ["Cotação", "Data", "Produto", "Embalagem", "Fator", "Qtd", "Fornecedor", "Preço un.", "Total"],
+    [ROTULO_REFERENCIA],
+    ["Cotação", "Data", "Produto", "Embalagem", "Fator", "Qtd", "Fornecedor com menor preço", "Menor preço un.", "Total (referência)"],
   ];
   for (const c of cotacoes) {
     for (const r of c.rows) {
@@ -453,25 +511,9 @@ export function exportConsolidadoToExcel(
   ];
   XLSX.utils.book_append_sheet(wb, wsItens, "Itens Detalhados");
 
-  // Sheet 3: Total por fornecedor (cross-cotação)
-  const fornAgg = new Map<string, { total: number; itens: number; cots: Set<string> }>();
-  for (const c of cotacoes) {
-    for (const g of c.pedidos) {
-      if (!fornAgg.has(g.fornecedor)) {
-        fornAgg.set(g.fornecedor, { total: 0, itens: 0, cots: new Set() });
-      }
-      const e = fornAgg.get(g.fornecedor)!;
-      e.total += g.total;
-      e.itens += g.itens.length;
-      e.cots.add(c.meta.nome);
-    }
-  }
-  const fornData: any[][] = [["Fornecedor", "Cotações", "Itens vendidos", "Total ganho"]];
-  Array.from(fornAgg.entries())
-    .sort((a, b) => b[1].total - a[1].total)
-    .forEach(([nome, e]) => {
-      fornData.push([nome, e.cots.size, e.itens, e.total]);
-    });
+  // Sheet 3: Total comprado por fornecedor (só pedidos enviados)
+  const fornData: any[][] = [["Fornecedor", "Cotações", "Pedidos enviados", "Total comprado"]];
+  for (const f of totalPorFornecedor(cotacoes)) fornData.push([f.nome, f.cotacoes, f.pedidos, f.total]);
   const wsForn = XLSX.utils.aoa_to_sheet(fornData);
   wsForn["!cols"] = [{ wch: 28 }, { wch: 12 }, { wch: 16 }, { wch: 14 }];
   XLSX.utils.book_append_sheet(wb, wsForn, "Por Fornecedor");
@@ -520,9 +562,9 @@ export async function exportConsolidadoToPdf(
   const summaryB = [
     `Cotações: ${summary.totalCotacoes}`,
     `Produtos: ${summary.totalProdutos}`,
-    `Fornecedores: ${summary.totalFornecedores}`,
+    `Fornecedores com pedido enviado: ${summary.totalFornecedores}`,
   ].join("  ·  ");
-  const summaryC = `Total consolidado: ${formatBRL(summary.totalGeral)}`;
+  const summaryC = `${ROTULO_TOTAL_COMPRADO}: ${formatBRL(summary.totalGeral)}`;
   doc.text(summaryA, 36, y);
   y += 11;
   doc.text(summaryB, 36, y);
@@ -536,7 +578,7 @@ export async function exportConsolidadoToPdf(
   // Cotação summary table
   autoTable(doc, {
     startY: y,
-    head: [["Cotação", "Data", "Status", "Loja", "Prod.", "Forn.", "Total"]],
+    head: [["Cotação", "Data", "Status", "Loja", "Prod.", "Forn.", "Pedidos enviados"]],
     body: cotacoes.map((c) => [
       c.meta.nome,
       formatDateTime(c.meta.created_at),
@@ -544,7 +586,7 @@ export async function exportConsolidadoToPdf(
       c.meta.loja_nome || "—",
       String(c.meta.produtos_count),
       String(c.meta.fornecedores_count),
-      formatBRL(c.meta.total_pedido),
+      textoTotalComprado(c.meta.total_pedido),
     ]),
     foot: [["", "", "", "", "", "TOTAL", formatBRL(summary.totalGeral)]],
     styles: { fontSize: 8, cellPadding: 3.5 },
@@ -559,20 +601,9 @@ export async function exportConsolidadoToPdf(
     margin: { left: 36, right: 36 },
   });
 
-  // Por fornecedor (cross-cotação)
-  const fornAgg = new Map<string, { total: number; itens: number; cots: Set<string> }>();
-  for (const c of cotacoes) {
-    for (const g of c.pedidos) {
-      if (!fornAgg.has(g.fornecedor)) {
-        fornAgg.set(g.fornecedor, { total: 0, itens: 0, cots: new Set() });
-      }
-      const e = fornAgg.get(g.fornecedor)!;
-      e.total += g.total;
-      e.itens += g.itens.length;
-      e.cots.add(c.meta.nome);
-    }
-  }
-  if (fornAgg.size > 0) {
+  // Por fornecedor (só pedidos enviados)
+  const porFornecedor = totalPorFornecedor(cotacoes);
+  if (porFornecedor.length > 0) {
     let cursor = (doc as any).lastAutoTable.finalY + 18;
     if (cursor > 700) {
       doc.addPage();
@@ -580,14 +611,12 @@ export async function exportConsolidadoToPdf(
     }
     doc.setFontSize(11);
     doc.setFont("helvetica", "bold");
-    doc.text("Total por fornecedor", 36, cursor);
+    doc.text("Total comprado por fornecedor", 36, cursor);
     cursor += 6;
     autoTable(doc, {
       startY: cursor + 4,
-      head: [["Fornecedor", "Cotações", "Itens", "Total ganho"]],
-      body: Array.from(fornAgg.entries())
-        .sort((a, b) => b[1].total - a[1].total)
-        .map(([nome, e]) => [nome, String(e.cots.size), String(e.itens), formatBRL(e.total)]),
+      head: [["Fornecedor", "Cotações", "Pedidos enviados", "Total comprado"]],
+      body: porFornecedor.map((f) => [f.nome, String(f.cotacoes), String(f.pedidos), formatBRL(f.total)]),
       styles: { fontSize: 8.5, cellPadding: 3.5 },
       headStyles: { fillColor: [60, 80, 110], textColor: 255 },
       columnStyles: {

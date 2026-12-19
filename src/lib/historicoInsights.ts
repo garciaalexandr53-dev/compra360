@@ -11,7 +11,8 @@ export interface InsightCotacao {
   loja_nome?: string | null;
   produtos_count: number;
   fornecedores_count: number;
-  total_pedido: number;
+  /** Valor dos pedidos enviados; null quando a cotação não gerou compra. */
+  total_pedido: number | null;
 }
 
 /** A single (cotacao_produto × winner price) row used by analytics */
@@ -34,10 +35,11 @@ export interface KPIs {
   cotacoes: number;
   produtosUnicos: number;
   fornecedoresUnicos: number;
+  /** Total comprado: pedidos enviados, confirmados e recebidos das cotações finalizadas. */
   totalGeral: number;
-  ticketMedio: number;
-  /** Aggregated savings vs the *worst* price received per item, summed. */
-  economiaEstimada: number;
+  /** Total comprado ÷ cotações com pedido enviado; null sem nenhuma. */
+  ticketMedio: number | null;
+  cotacoesComPedido: number;
 }
 
 export interface FornecedorRanking {
@@ -46,6 +48,7 @@ export interface FornecedorRanking {
   totalCotacoes: number;
   /** Number of items the supplier quoted with a valid price (> 0) in the period. */
   itensCotados: number;
+  /** Soma teórica dos itens com menor preço: referência de preço, não é valor comprado. */
   totalGanho: number;
   /** vitorias / itensCotados * 100, capped at 100. null when itensCotados is unknown. */
   taxa: number | null;
@@ -67,25 +70,23 @@ export interface ProdutoVariacao {
 }
 
 /**
- * Compute KPIs from a list of "winner" rows (one per produto × cotação).
- * `economiaEstimada` is computed elsewhere (needs all prices); pass 0 if N/A.
+ * KPIs dos Insights. Os valores de compra vêm de `calcularTotaisCompras` (pedidos enviados);
+ * as linhas de menor preço servem só para contar produtos e fornecedores cotados.
  */
 export function computeKPIs(
   cotacoes: InsightCotacao[],
   rows: InsightRow[],
-  economiaEstimada = 0
+  totais: { totalComprado: number; cotacoesComPedido: number; ticketMedio: number | null },
 ): KPIs {
   const produtosUnicos = new Set(rows.map((r) => r.produtoNome.toLowerCase().trim())).size;
   const fornecedoresUnicos = new Set(rows.map((r) => r.fornecedor)).size;
-  const totalGeral = rows.reduce((a, r) => a + (r.total || 0), 0);
-  const ticketMedio = cotacoes.length > 0 ? totalGeral / cotacoes.length : 0;
   return {
     cotacoes: cotacoes.length,
     produtosUnicos,
     fornecedoresUnicos,
-    totalGeral,
-    ticketMedio,
-    economiaEstimada,
+    totalGeral: totais.totalComprado,
+    ticketMedio: totais.ticketMedio,
+    cotacoesComPedido: totais.cotacoesComPedido,
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { ExportRow } from "./historicoExports";
+import { separarGrupos, textoTotalComprado, totalPorFornecedor, type ExportRow } from "./historicoExports";
 import { formatBRL } from "./format";
 
 /**
@@ -84,5 +84,29 @@ describe("historicoExports — Total Geral", () => {
       0
     );
     expect(sumTotalGeral(rows)).toBeCloseTo(expected, 2);
+  });
+});
+
+describe("historicoExports — pedidos enviados", () => {
+  it("mostra «Sem pedido enviado» em vez de R$ 0,00", () => {
+    expect(textoTotalComprado(null)).toBe("Sem pedido enviado");
+    expect(textoTotalComprado(173.82)).toBe(formatBRL(173.82));
+  });
+
+  it("separa pedidos enviados dos grupos teóricos de referência", () => {
+    const g = separarGrupos([
+      { fornecedor: "A", itens: [], total: 100 },
+      { fornecedor: "Sem pedido identificado", itens: [], total: 40, referencia: true },
+    ]);
+    expect(g.enviados.map((x) => x.fornecedor)).toEqual(["A"]);
+    expect(g.referencia.map((x) => x.fornecedor)).toEqual(["Sem pedido identificado"]);
+  });
+
+  it("total por fornecedor soma só pedidos enviados, sem a referência", () => {
+    const r = totalPorFornecedor([
+      { meta: { nome: "Cot 1" }, pedidos: [{ fornecedor: "A", itens: [], total: 100 }, { fornecedor: "B", itens: [], total: 30, referencia: true }] },
+      { meta: { nome: "Cot 1" }, pedidos: [{ fornecedor: "A", itens: [], total: 50.25 }] },
+    ]);
+    expect(r).toEqual([{ nome: "A", cotacoes: 2, pedidos: 2, total: 150.25 }]);
   });
 });

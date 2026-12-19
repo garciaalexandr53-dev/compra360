@@ -71,9 +71,9 @@ describe("totais históricos das compras", () => {
     const r = buildRankingCompras([fin("c1"), fin("c2")], compras, [
       { nome: "A", vitorias: 10, itensCotados: 20, taxa: 50 },
       { nome: "C", vitorias: 30, itensCotados: 30, taxa: 100 },
-    ]);
+    ], new Map([["B", 12]]));
     expect(r.map((f) => f.nome)).toEqual(["B", "A", "C"]);
-    expect(r[0]).toMatchObject({ totalComprado: 400, pedidosEnviados: 1, vitorias: 0, taxa: null });
+    expect(r[0]).toMatchObject({ totalComprado: 400, pedidosEnviados: 1, vitorias: 0, itensCotados: 12, taxa: 0 });
     expect(r[1]).toMatchObject({ totalComprado: 150, pedidosEnviados: 2, vitorias: 10, taxa: 50 });
     expect(r[2]).toMatchObject({ totalComprado: null, pedidosEnviados: 0, vitorias: 30 });
   });

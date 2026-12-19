@@ -117,6 +117,7 @@ export function buildRankingCompras(
   cotacoes: { id: string; status: string }[],
   compras: Map<string, CompraCotacao>,
   competitividade: { nome: string; vitorias: number; itensCotados: number; taxa: number | null }[] = [],
+  itensCotadosPorFornecedor?: Map<string, number>,
 ): RankingCompras[] {
   const porNome = new Map<string, RankingCompras>();
   const linha = (nome: string) => {
@@ -141,6 +142,12 @@ export function buildRankingCompras(
     l.vitorias = c.vitorias;
     l.itensCotados = c.itensCotados;
     l.taxa = c.taxa;
+  }
+  // Fornecedor com pedido enviado que cotou mas não teve o menor preço em nenhum item.
+  for (const l of porNome.values()) {
+    if (l.vitorias > 0 || l.itensCotados > 0) continue;
+    l.itensCotados = itensCotadosPorFornecedor?.get(l.nome) ?? 0;
+    l.taxa = l.itensCotados > 0 ? 0 : null;
   }
   return [...porNome.values()].sort((a, b) =>
     (b.totalComprado ?? -1) - (a.totalComprado ?? -1) || b.vitorias - a.vitorias || a.nome.localeCompare(b.nome));

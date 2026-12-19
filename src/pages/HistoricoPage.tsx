@@ -43,7 +43,11 @@ import {
 } from "@/lib/historicoInsights";
 import type { Tables } from "@/integrations/supabase/types";
 import EconomiaAcumuladaCard from "@/components/historico/EconomiaAcumuladaCard";
-import { calcularEconomiaAcumulada, carregarPedidosEnviados, dataReferenciaCotacao } from "@/lib/economiaAcumulada";
+import { calcularEconomiaAcumulada, carregarPedidosEnviados, dataReferenciaCotacao, pedidosEnviadosValidos } from "@/lib/economiaAcumulada";
+import {
+  buildRankingCompras, calcularTotaisCompras, carregarPedidosDoHistorico, compraDaCotacao, comprasPorCotacao,
+  SEM_PEDIDO_ENVIADO, type CompraCotacao, type PedidoComprado,
+} from "@/lib/comprasHistorico";
 import { carregarRegistrosEconomia } from "@/lib/economiaCongelada";
 import BackToLojaButton from "@/components/shared/BackToLojaButton";
 import { formatNomeLoja } from "@/lib/masks";
@@ -449,15 +453,8 @@ const HistoricoPage = () => {
 
       // Summary per cotação: products count, responding suppliers, total ordered
       const cotIds = cots.map((c) => c.id);
-      const pedidos = await fetchAllRows<{ cotacao_id: string; total: number | null }>(
-        "pedidos",
-        "cotacao_id, total",
-        (q) => q.in("cotacao_id", cotIds),
-      );
-      const totalByCot = new Map<string, number>();
-      for (const p of pedidos || []) {
-        totalByCot.set(p.cotacao_id, (totalByCot.get(p.cotacao_id) || 0) + Number(p.total || 0));
-      }
+      // Só pedidos enviados, confirmados e recebidos; um por fornecedor (o enviado mais recente).
+      const compras = comprasPorCotacao(await carregarPedidosDoHistorico(cotIds));
 
       const cps = await fetchAllRows<{ id: string; cotacao_id: string }>(
         "cotacao_produtos",
@@ -496,13 +493,18 @@ const HistoricoPage = () => {
         fornsByCot.get(cotId)!.add(p.fornecedor_id);
       }
 
-      return cots.map((c) => ({
-        ...c,
-        loja_nome: c.loja_id ? lojaMap.get(c.loja_id) || null : null,
-        produtos_count: prodCountByCot.get(c.id) || 0,
-        fornecedores_count: fornsByCot.get(c.id)?.size || 0,
-        total_pedido: totalByCot.get(c.id) || 0,
-      }));
+      return cots.map((c) => {
+        const compra = compraDaCotacao(c, compras);
+        return {
+          ...c,
+          loja_nome: c.loja_id ? lojaMap.get(c.loja_id) || null : null,
+          produtos_count: prodCountByCot.get(c.id) || 0,
+          fornecedores_count: fornsByCot.get(c.id)?.size || 0,
+          /** Valor dos pedidos enviados; null quando a cotação não gerou compra. */
+          total_pedido: compra ? compra.total : (null as number | null),
+          pedidos_enviados: (compra ? compra.pedidos : []) as PedidoComprado[],
+        };
+      });
     },
   });
 
@@ -533,7 +535,7 @@ const HistoricoPage = () => {
 
       const { data: pedidos } = await supabase
         .from("pedidos")
-        .select("id, fornecedor_id, total, status, numero, itens, fornecedores(nome)")
+        .select("id, cotacao_id, fornecedor_id, total, status, numero, itens, enviado_at, created_at, fornecedores(nome)")
         .eq("cotacao_id", expandedCotacao!);
 
       return { produtos: cps || [], precos, pedidos: pedidos || [] };
@@ -707,55 +709,54 @@ const HistoricoPage = () => {
     });
   };
 
-  // Pedidos by fornecedor (from cotacaoDetails)
+  // Pedidos por fornecedor da cotação aberta: os pedidos enviados com o valor gravado e, à parte,
+  // os menores preços cotados que não viraram pedido (referência, nunca compra realizada).
   const buildPedidosByFornecedor = () => {
     if (!cotacaoDetails) return [] as any[];
-    // Fonte única: a lista exata enviada ao fornecedor (pedidos.itens).
-    const reais = (cotacaoDetails.pedidos || []).filter(
-      (p: any) => Array.isArray(p.itens) && p.itens.length > 0 && p.status !== "rascunho",
-    );
-    const fornComReal = new Set(reais.map((p: any) => p.fornecedor_id));
-    const byForn = new Map<string, { fornecedor: string; itens: any[]; total: number; numero?: number }>();
-    for (const p of reais) {
-      const nomeF = (p as any).fornecedores?.nome || "Fornecedor";
-      const itens = (p.itens as any[]).map((it: any) => ({
-        nome: it.produto, embalagem: it.embalagem, fator: Number(it.fator) || 1,
-        qtd: Number(it.quantidade) || 0, fornecedor: nomeF,
-        precoUnit: Number(it.preco) || 0, total: Number(it.total) || 0,
-      }));
-      byForn.set(p.fornecedor_id, {
-        fornecedor: nomeF, itens, numero: p.numero,
-        total: itens.reduce((s, it) => s + it.total, 0),
-      });
-    }
-    // Pedidos antigos sem lista gravada: cálculo pelo menor preço, mas só para
-    // fornecedores que realmente receberam pedido e só para itens que não
-    // constam em nenhuma lista gravada. Nada some: o que não cabe vai para
-    // "Sem pedido identificado".
+    const aberta = cotacoes.find((c) => c.id === expandedCotacao);
+    const validos: any[] = aberta?.status === "finalizada" ? pedidosEnviadosValidos(cotacaoDetails.pedidos as any[]) : [];
+    const temLista = (p: any) => Array.isArray(p.itens) && p.itens.length > 0;
+    const fornComReal = new Set(validos.filter(temLista).map((p: any) => p.fornecedor_id));
+    const fornEnviados = new Set(validos.map((p: any) => p.fornecedor_id));
+    const temEnvios = fornEnviados.size > 0;
     const norm = (s: string) => (s || "").trim().toLowerCase();
     const nomesEnviados = new Set<string>();
-    for (const p of reais) for (const it of p.itens as any[]) nomesEnviados.add(norm(it.produto));
-    const fornEnviados = new Set(
-      (cotacaoDetails.pedidos || []).filter((p: any) => p.status !== "rascunho").map((p: any) => p.fornecedor_id),
-    );
-    const temEnvios = fornEnviados.size > 0;
-    const rows = buildTableRows();
-    for (const r of rows) {
+    type Grupo = { fornecedor: string; itens: any[]; total: number; numero?: number; referencia?: boolean; itensEstimados?: boolean };
+    const byForn = new Map<string, Grupo>();
+    for (const p of validos) {
+      const nomeF = p.fornecedores?.nome || "Fornecedor";
+      const itens = temLista(p)
+        ? (p.itens as any[]).map((it: any) => ({
+            nome: it.produto, embalagem: it.embalagem, fator: Number(it.fator) || 1,
+            qtd: Number(it.quantidade) || 0, fornecedor: nomeF,
+            precoUnit: Number(it.preco) || 0, total: Number(it.total) || 0,
+          }))
+        : [];
+      if (temLista(p)) for (const it of p.itens as any[]) nomesEnviados.add(norm(it.produto));
+      // O valor é sempre o gravado no pedido, mesmo sem lista de itens.
+      byForn.set(p.fornecedor_id, { fornecedor: nomeF, itens, numero: p.numero, total: Number(p.total) || 0, itensEstimados: !temLista(p) });
+    }
+    // Itens que não constam em nenhuma lista gravada. Pedido antigo sem lista recebe os itens em
+    // que o fornecedor teve o menor preço, só como estimativa da lista: o valor continua o gravado.
+    // O restante fica como referência, separado dos pedidos enviados.
+    for (const r of buildTableRows()) {
       if (!r.fornecedor || r.fornecedor === "—") continue;
       if (nomesEnviados.has(norm(r.nome))) continue;
       const fid = r.allPrecos?.[0]?.fornecedor_id;
-      const semDono = (fid && fornComReal.has(fid)) || (temEnvios && (!fid || !fornEnviados.has(fid)));
-      const key = semDono ? "__sem_pedido__" : fid || r.fornecedor;
-      if (!byForn.has(key)) byForn.set(key, { fornecedor: semDono ? "Sem pedido identificado" : r.fornecedor, itens: [], total: 0 });
+      if (fid && fornEnviados.has(fid) && !fornComReal.has(fid)) { byForn.get(fid)!.itens.push(r); continue; }
+      const key = temEnvios ? "__sem_pedido__" : `ref:${fid || r.fornecedor}`;
+      if (!byForn.has(key)) byForn.set(key, { fornecedor: temEnvios ? "Sem pedido identificado" : r.fornecedor, itens: [], total: 0, referencia: true });
       const g = byForn.get(key)!;
       g.itens.push(r);
       g.total += r.total || 0;
     }
-    return Array.from(byForn.values()).sort((a, b) => b.total - a.total);
+    return Array.from(byForn.values()).sort((a, b) => Number(!!a.referencia) - Number(!!b.referencia) || b.total - a.total);
   };
 
   const tableRows = expandedCotacao ? buildTableRows() : [];
   const pedidosByFornecedor = expandedCotacao ? buildPedidosByFornecedor() : [];
+  const gruposEnviados = pedidosByFornecedor.filter((g) => !g.referencia);
+  const gruposReferencia = pedidosByFornecedor.filter((g) => g.referencia);
   const totalGeral = tableRows.reduce((acc, r) => acc + (r.total || 0), 0);
   // Items nobody priced: they never entered any pedido.
   const itensSemPreco = tableRows.filter((r) => r.precoUnit == null);
@@ -886,18 +887,10 @@ const HistoricoPage = () => {
           allPrecos: ps,
         };
       });
-      // Pedidos por fornecedor for this cotação (consolidated export needs them).
-      const byForn = new Map<string, { fornecedor: string; itens: any[]; total: number }>();
-      for (const r of rows) {
-        if (!r.fornecedor || r.fornecedor === "—") continue;
-        if (!byForn.has(r.fornecedor)) byForn.set(r.fornecedor, { fornecedor: r.fornecedor, itens: [], total: 0 });
-        const g = byForn.get(r.fornecedor)!;
-        g.itens.push(r);
-        g.total += r.total || 0;
-      }
+      // Pedidos enviados da cotação (valor gravado); a exportação consolidada usa estes.
       perCotacao.set(cot.id, {
         rows,
-        pedidos: Array.from(byForn.values()).sort((a, b) => b.total - a.total),
+        pedidos: (cot.pedidos_enviados ?? []).map((p) => ({ fornecedor: p.fornecedor, itens: [], total: p.total })),
       });
     }
 
@@ -927,9 +920,15 @@ const HistoricoPage = () => {
   );
 
   // Insights computed values (uses insightsFilteredCotacoes)
+  // Compras por cotação (pedidos enviados válidos), já calculadas na carga do Histórico.
+  const comprasHist = useMemo(() => {
+    const map = new Map<string, CompraCotacao>();
+    for (const c of cotacoes) if (c.total_pedido != null) map.set(c.id, { total: c.total_pedido, pedidos: c.pedidos_enviados ?? [] });
+    return map;
+  }, [cotacoes]);
   const kpis = useMemo(() => {
-    return computeKPIs(insightsFilteredCotacoes, insightRowsForInsights);
-  }, [insightsFilteredCotacoes, insightRowsForInsights]);
+    return computeKPIs(insightsFilteredCotacoes, insightRowsForInsights, calcularTotaisCompras(insightsFilteredCotacoes, comprasHist));
+  }, [insightsFilteredCotacoes, insightRowsForInsights, comprasHist]);
 
   // Economia acumulada: pedidos enviados das cotações finalizadas, pela conta compartilhada.
   const finalizadasIds = useMemo(() => cotacoes.filter((c) => c.status === "finalizada").map((c) => c.id), [cotacoes]);
@@ -974,9 +973,10 @@ const HistoricoPage = () => {
     return map;
   }, [consolidated, insightsCotIdSet]);
 
+  // Ordenado pelo valor dos pedidos enviados; menor preço, itens cotados e taxa medem só os preços.
   const fornecedorRanking = useMemo(
-    () => buildFornecedorRanking(insightRowsForInsights, itensCotadosPorFornecedor),
-    [insightRowsForInsights, itensCotadosPorFornecedor]
+    () => buildRankingCompras(insightsFilteredCotacoes, comprasHist, buildFornecedorRanking(insightRowsForInsights, itensCotadosPorFornecedor), itensCotadosPorFornecedor),
+    [insightsFilteredCotacoes, comprasHist, insightRowsForInsights, itensCotadosPorFornecedor]
   );
 
   const produtoVariacao = useMemo(
@@ -1005,8 +1005,8 @@ const HistoricoPage = () => {
   const buildConsolidated = (): { summary: ConsolidatedSummary; cotacoes: ConsolidatedCotacao[] } | null => {
     if (selectedIds.size === 0) return null;
     const list: ConsolidatedCotacao[] = [];
-    let totalGeralC = 0;
     let totalProdutos = 0;
+    const selecionadas: typeof filteredCotacoes = [];
     const fornecedoresUnique = new Set<string>();
     for (const c of filteredCotacoes) {
       if (!selectedIds.has(c.id)) continue;
@@ -1022,7 +1022,7 @@ const HistoricoPage = () => {
         fornecedores_count: c.fornecedores_count,
       };
       list.push({ meta, rows: det.rows as any, pedidos: det.pedidos as any });
-      totalGeralC += det.rows.reduce((a: number, r: any) => a + (r.total || 0), 0);
+      selecionadas.push(c);
       totalProdutos += det.rows.length;
       for (const g of det.pedidos) fornecedoresUnique.add(g.fornecedor);
     }
@@ -1030,7 +1030,7 @@ const HistoricoPage = () => {
     const summary: ConsolidatedSummary = {
       periodoLabel: periodLabel(periodFilter),
       lojaLabel: lojaFilter === "active" ? lojaAtiva?.nome ?? null : "Todas as lojas",
-      totalGeral: totalGeralC,
+      totalGeral: calcularTotaisCompras(selecionadas, comprasHist).totalComprado,
       totalCotacoes: list.length,
       totalProdutos,
       totalFornecedores: fornecedoresUnique.size,
@@ -1446,7 +1446,11 @@ const HistoricoPage = () => {
                           <div className="flex items-center gap-1 text-[10px] text-primary/80">
                             <DollarSign className="h-3 w-3" /> Total pedido
                           </div>
-                          <div className="text-sm font-bold text-primary">{formatBRL(c.total_pedido)}</div>
+                          {c.total_pedido != null ? (
+                            <div className="text-sm font-bold text-primary" data-testid="total-pedido">{formatBRL(c.total_pedido)}</div>
+                          ) : (
+                            <div className="text-[11px] font-semibold text-muted-foreground leading-tight pt-0.5" data-testid="total-pedido">{SEM_PEDIDO_ENVIADO}</div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1528,7 +1532,8 @@ const HistoricoPage = () => {
                             <div>
                               <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
                                 <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                                  Resumo do pedido
+                                  Menores preços cotados
+                                  <span className="ml-1.5 normal-case tracking-normal font-normal">· referência, não é o pedido enviado</span>
                                 </div>
                                 {itensSemPreco.length > 0 && (
                                   <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-full px-2 py-0.5">
@@ -1578,11 +1583,11 @@ const HistoricoPage = () => {
                                       ))}
                                     </tbody>
                                     <tfoot>
-                                      <tr className="border-t-2 border-primary/30 bg-primary/5">
+                                      <tr className="border-t-2 bg-muted/40">
                                         <td colSpan={6} className="px-3 py-2.5 text-right font-bold uppercase text-xs tracking-wide">
-                                          Total geral
+                                          Total (referência)
                                         </td>
-                                        <td className="px-3 py-2.5 text-right font-mono font-bold text-primary">
+                                        <td className="px-3 py-2.5 text-right font-mono font-bold text-muted-foreground">
                                           {formatBRL(totalGeral)}
                                         </td>
                                       </tr>
@@ -1592,15 +1597,24 @@ const HistoricoPage = () => {
                               </div>
                             </div>
 
-                            {/* Pedidos por fornecedor */}
-                            {pedidosByFornecedor.length > 0 && (
-                              <div>
-                                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-1">
+                            {/* Pedidos enviados por fornecedor */}
+                            <div data-testid="pedidos-enviados">
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+                                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                                   Pedidos por fornecedor
                                 </div>
+                                <div className="text-xs font-semibold" data-testid="total-comprado">
+                                  {c.total_pedido != null ? (
+                                    <>Total dos pedidos enviados: <span className="font-mono text-primary">{formatBRL(c.total_pedido)}</span></>
+                                  ) : (
+                                    <span className="text-muted-foreground">{SEM_PEDIDO_ENVIADO}</span>
+                                  )}
+                                </div>
+                              </div>
+                              {gruposEnviados.length > 0 && (
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                  {pedidosByFornecedor.map((g) => (
-                                    <div key={g.fornecedor} className="bg-background border rounded-lg p-3">
+                                  {gruposEnviados.map((g, gi) => (
+                                    <div key={`${g.fornecedor}-${gi}`} className="bg-background border rounded-lg p-3">
                                       <div className="flex items-center justify-between gap-2 mb-2">
                                         <div className="font-bold text-sm truncate">{g.fornecedor}</div>
                                         <div className="font-mono font-bold text-primary text-sm whitespace-nowrap">
@@ -1608,11 +1622,49 @@ const HistoricoPage = () => {
                                         </div>
                                       </div>
                                       <div className="text-[11px] text-muted-foreground mb-2">
+                                        {g.itensEstimados
+                                          ? "Valor registrado no pedido. Itens não registrados" + (g.itens.length ? "; lista estimada pelo menor preço." : ".")
+                                          : `${g.itens.length} item(ns)`}
+                                      </div>
+                                      <ul className="space-y-0.5 text-xs">
+                                        {g.itens.map((it: any, ii: number) => (
+                                          <li key={it.id ?? ii} className="flex items-center justify-between gap-2 text-muted-foreground">
+                                            <span className="truncate">• {it.nome} <span className="text-[10px]">({it.qtd})</span></span>
+                                            {!g.itensEstimados && <span className="font-mono shrink-0">{formatBRL(it.total)}</span>}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Menores preços que não viraram pedido enviado: só referência */}
+                            {gruposReferencia.length > 0 && (
+                              <div data-testid="grupos-referencia">
+                                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1 px-1">
+                                  Menores preços por fornecedor
+                                  <span className="ml-1.5 normal-case tracking-normal font-normal">· referência</span>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground mb-2 px-1">
+                                  Valores teóricos pelo menor preço cotado. Não são compras realizadas e não entram nos totais.
+                                </p>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                  {gruposReferencia.map((g, gi) => (
+                                    <div key={`${g.fornecedor}-${gi}`} className="bg-background border border-dashed rounded-lg p-3">
+                                      <div className="flex items-center justify-between gap-2 mb-2">
+                                        <div className="font-bold text-sm truncate">{g.fornecedor}</div>
+                                        <div className="font-mono font-semibold text-muted-foreground text-sm whitespace-nowrap">
+                                          {formatBRL(g.total)}
+                                        </div>
+                                      </div>
+                                      <div className="text-[11px] text-muted-foreground mb-2">
                                         {g.itens.length} item(ns)
                                       </div>
                                       <ul className="space-y-0.5 text-xs">
-                                        {g.itens.map((it: any) => (
-                                          <li key={it.id} className="flex items-center justify-between gap-2 text-muted-foreground">
+                                        {g.itens.map((it: any, ii: number) => (
+                                          <li key={it.id ?? ii} className="flex items-center justify-between gap-2 text-muted-foreground">
                                             <span className="truncate">• {it.nome} <span className="text-[10px]">({it.qtd})</span></span>
                                             <span className="font-mono shrink-0">{formatBRL(it.total)}</span>
                                           </li>
@@ -1785,11 +1837,13 @@ const HistoricoPage = () => {
                   <div className="flex items-center gap-1 text-[10px] uppercase text-muted-foreground tracking-wide">
                     <DollarSign className="h-3 w-3" /> Total no período
                   </div>
-                  <div className="text-base md:text-lg font-bold text-primary mt-1 break-words">
-                    {formatBRL(kpis.totalGeral)}
+                  <div className="text-base md:text-lg font-bold text-primary mt-1 break-words" data-testid="kpi-total-periodo">
+                    {kpis.cotacoesComPedido > 0 ? formatBRL(kpis.totalGeral) : SEM_PEDIDO_ENVIADO}
                   </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">
-                    Ticket médio: {formatBRL(kpis.ticketMedio)}
+                  <div className="text-[10px] text-muted-foreground mt-0.5" data-testid="kpi-ticket-medio">
+                    {kpis.ticketMedio != null
+                      ? `Ticket médio: ${formatBRL(kpis.ticketMedio)} · ${kpis.cotacoesComPedido} ${kpis.cotacoesComPedido === 1 ? "cotação com pedido enviado" : "cotações com pedido enviado"}`
+                      : "Nenhuma cotação com pedido enviado no período"}
                   </div>
                 </div>
                 <div className="bg-card border rounded-xl p-3 shadow-sm">
@@ -1808,7 +1862,7 @@ const HistoricoPage = () => {
                   <div className="text-base md:text-lg font-bold text-foreground mt-1">
                     {kpis.fornecedoresUnicos}
                   </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">venceram pelo menos 1 item</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">com menor preço em pelo menos 1 item</div>
                 </div>
               </div>
 
@@ -1825,19 +1879,20 @@ const HistoricoPage = () => {
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="max-w-[260px] text-xs">
-                      <strong>Taxa</strong> = itens vencidos ÷ itens em que o fornecedor cotou (com preço) × 100.
-                      Ex: cotou 40 itens e venceu 24 ⇒ 60% dos itens que cotou.
-                      Use junto com "Vitórias" e "Total ganho" para julgar competitividade.
+                      <strong>Total comprado</strong> = pedidos enviados, confirmados e recebidos no período.
+                      <br />
+                      <strong>Menor preço</strong> e <strong>Taxa</strong> medem só a competitividade dos preços cotados, não as compras:
+                      taxa = itens com menor preço ÷ itens que o fornecedor cotou × 100.
                     </TooltipContent>
 
                   </Tooltip>
                   <span className="text-[11px] text-muted-foreground ml-auto">
-                    Por valor total ganho
+                    Por valor dos pedidos enviados
                   </span>
                 </div>
                 {fornecedorRanking.length === 0 ? (
                   <div className="p-6 text-center text-xs text-muted-foreground">
-                    Sem dados de vencedores no período.
+                    Sem pedidos enviados nem preços cotados no período.
                   </div>
                 ) : (
                   <>
@@ -1848,10 +1903,10 @@ const HistoricoPage = () => {
                           <tr>
                             <th className="px-3 py-2 text-left font-semibold w-12">#</th>
                             <th className="px-3 py-2 text-left font-semibold">Fornecedor</th>
-                            <th className="px-3 py-2 text-center font-semibold">Vitórias</th>
+                            <th className="px-3 py-2 text-right font-semibold">Total comprado</th>
+                            <th className="px-3 py-2 text-center font-semibold">Menor preço</th>
                             <th className="px-3 py-2 text-center font-semibold">Itens cotados</th>
                             <th className="px-3 py-2 text-right font-semibold">Taxa</th>
-                            <th className="px-3 py-2 text-right font-semibold">Total ganho</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1866,14 +1921,13 @@ const HistoricoPage = () => {
                                   {f.nome}
                                 </span>
                               </td>
-                              <td className="px-3 py-2 text-center">{f.vitorias}</td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold text-primary whitespace-nowrap">
+                                {f.totalComprado != null ? formatBRL(f.totalComprado) : <span className="font-sans font-normal text-xs text-muted-foreground">{SEM_PEDIDO_ENVIADO}</span>}
+                              </td>
+                              <td className="px-3 py-2 text-center text-muted-foreground">{f.vitorias || f.itensCotados ? `${f.vitorias} ${f.vitorias === 1 ? "item" : "itens"}` : "—"}</td>
                               <td className="px-3 py-2 text-center text-muted-foreground">{f.itensCotados || "—"}</td>
                               <td className="px-3 py-2 text-right text-muted-foreground">
                                 {f.taxa != null ? `${f.taxa.toFixed(0)}%` : "—"}
-                              </td>
-
-                              <td className="px-3 py-2 text-right font-mono font-semibold text-primary">
-                                {formatBRL(f.totalGanho)}
                               </td>
                             </tr>
                           ))}
@@ -1894,16 +1948,22 @@ const HistoricoPage = () => {
                                 <span className="text-sm font-semibold truncate">{f.nome}</span>
                               </div>
                               <div className="text-[10px] text-muted-foreground ml-6">
-                                {f.vitorias} vitória(s)
-                                {f.itensCotados > 0 && ` · ${f.itensCotados} itens cotados`}
-                                {f.taxa != null && ` · ${f.taxa.toFixed(0)}% dos itens que cotou`}
+                                {f.itensCotados > 0 || f.vitorias > 0 ? (
+                                  <>
+                                    Preços: menor em {f.vitorias} {f.vitorias === 1 ? "item" : "itens"}
+                                    {f.itensCotados > 0 && ` de ${f.itensCotados} cotados`}
+                                    {f.taxa != null && ` (${f.taxa.toFixed(0)}%)`}
+                                  </>
+                                ) : "Sem preços cotados no período"}
                               </div>
 
                             </div>
                             <div className="text-right shrink-0">
-                              <div className="font-mono font-bold text-sm text-primary">
-                                {formatBRL(f.totalGanho)}
-                              </div>
+                              {f.totalComprado != null ? (
+                                <div className="font-mono font-bold text-sm text-primary">{formatBRL(f.totalComprado)}</div>
+                              ) : (
+                                <div className="text-[11px] text-muted-foreground">{SEM_PEDIDO_ENVIADO}</div>
+                              )}
                             </div>
                           </div>
                         </div>
