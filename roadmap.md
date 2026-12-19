@@ -110,3 +110,8 @@
 - [x] Compactar dados em três linhas e manter prazo acessível acima do rodapé.
 - [x] Validar lista extensa, prazo recolhido/expandido e área de rolagem em telas pequenas e desktop.
 - [x] Conferir testes e compilação, sem gravações, mensagens ou publicação.
+
+## Modal da fila de cotações
+- [x] Compactar fila, destacar fornecedor atual, progresso e contadores fixos sem mudar ações.
+- [x] Validar filas pequenas/extensas no celular e desktop, avanço, pular e fechamento sem envios reais.
+- [x] Conferir testes, compilação e significado do status Enviado, sem publicar.

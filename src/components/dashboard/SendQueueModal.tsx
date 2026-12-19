@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
-import { obterPrazoCotacao, lojaPronta } from "@/lib/prazoCotacao";
+import { obterPrazoCotacao } from "@/lib/prazoCotacao";
 import { abrirLinkExterno } from "@/lib/abrirLinkExterno";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { CheckCircle2, Clock, SkipForward, Smartphone } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
+import { CheckCircle2, Clock, SkipForward, MessageCircle } from "lucide-react";
 import type { Tables } from "@/integrations/supabase/types";
-import { buildWhatsAppUrl, prazoBloco, buildCotacaoMensagem } from "@/lib/format";
+import { buildWhatsAppUrl, buildCotacaoMensagem } from "@/lib/format";
 import { useLojaAtiva } from "@/hooks/useLojaAtiva";
 import { useQueryClient } from "@tanstack/react-query";
 import { statusNaFila, type FilaEnvio, type StatusFila } from "@/lib/filaEnvio";
@@ -72,73 +72,80 @@ const SendQueueModal = ({ open, onOpenChange, fornecedores, onConclude, prazoIso
     onConclude?.();
   };
 
+  const remainingCount = fornecedores.length - sentCount - skippedCount;
+  const progress = fornecedores.length ? Math.round(((sentCount + skippedCount) / fornecedores.length) * 100) : 0;
+  const position = nextPending ? fornecedores.findIndex(f => f.id === nextPending.id) + 1 : fornecedores.length;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>📤 Enviando cotação para fornecedores</DialogTitle>
+      <DialogContent className="flex max-h-[90dvh] max-w-md flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 px-4 pb-3 pt-5 text-left sm:px-6">
+          <DialogTitle>Enviar cotação</DialogTitle>
+          <DialogDescription className="text-xs">
+            Abra o WhatsApp e envie a mensagem. O status Enviado registra a abertura, não confirma a entrega.
+          </DialogDescription>
         </DialogHeader>
 
+        <div className="shrink-0 space-y-2 px-4 pb-3 sm:px-6">
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <span className="font-medium">{allDone ? "Fila concluída" : `Fornecedor ${position} de ${fornecedores.length}`}</span>
+            <span className="text-xs text-muted-foreground">{progress}% concluído</span>
+          </div>
+          <Progress value={progress} aria-label="Progresso da fila" className="h-1.5" />
+        </div>
+
         {allDone ? (
-          <div className="text-center py-6 animate-fade-in">
-            <div className="text-4xl mb-3">✅</div>
-            <p className="text-lg font-bold text-foreground mb-1">Envio concluído!</p>
-            <p className="text-sm text-muted-foreground mb-4">
-              {sentCount} enviado(s) · {skippedCount} pulado(s)
-            </p>
+          <div className="min-h-0 overflow-y-auto px-4 py-5 text-center sm:px-6">
+            <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-primary" aria-hidden="true" />
+            <p className="mb-4 text-base font-semibold">Envio concluído!</p>
             <Button onClick={handleConclude} className="w-full">Concluir</Button>
           </div>
         ) : (
-          <ScrollArea className="max-h-[400px]">
-            <div className="space-y-2 pr-2">
-              {fornecedores.map(f => {
-                const status = statusDe(f.id);
-                const isNext = f.id === nextPending?.id;
-                return (
-                  <div key={f.id} className={`flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-3 p-3 rounded-lg border transition-all ${
-                    status === "sent" ? "bg-green-50 dark:bg-green-950/20 border-green-200 dark:border-green-800" 
-                    : status === "skipped" ? "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 opacity-60" 
-                    : isNext ? "bg-primary/5 border-primary/30 shadow-sm" 
-                    : "border-border"
-                  }`}>
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="shrink-0">
-                        {status === "sent" && <CheckCircle2 className="h-5 w-5 text-green-600" />}
-                        {status === "skipped" && <SkipForward className="h-5 w-5 text-amber-500" />}
-                        {status === "pending" && <Clock className="h-5 w-5 text-muted-foreground" />}
+          <>
+            {nextPending && (
+              <section aria-label="Fornecedor atual" className="mx-4 mb-3 shrink-0 rounded-lg border border-primary/25 bg-primary/5 p-3 sm:mx-6">
+                <p className="mb-1 text-xs font-medium text-primary">Fornecedor atual</p>
+                <p className="break-words text-base font-semibold">{nextPending.nome}</p>
+                {nextPending.telefone && <p className="mt-1 break-words text-sm text-muted-foreground">{nextPending.telefone}</p>}
+                <div className="mt-3 flex gap-2">
+                  <Button size="sm" className="min-w-0 flex-1 gap-2" onClick={() => openWhatsApp(nextPending)}>
+                    <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" /> Abrir WhatsApp
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => skip(nextPending.id)}>Pular</Button>
+                </div>
+              </section>
+            )}
+            <div data-testid="lista-fila-envio" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6">
+              <p className="pb-2 text-xs font-medium text-muted-foreground">Demais fornecedores</p>
+              <div className="divide-y divide-border">
+                {fornecedores.filter(f => f.id !== nextPending?.id).map(f => {
+                  const status = statusDe(f.id);
+                  return (
+                    <div key={f.id} className="flex items-center gap-2 py-2.5">
+                      {status === "sent" ? <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                        : status === "skipped" ? <SkipForward className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        : <Clock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-medium">{f.nome}</p>
+                        {f.telefone && <p className="break-words text-xs text-muted-foreground">{f.telefone}</p>}
+                        <p className={`mt-0.5 text-xs ${status === "sent" ? "text-primary" : "text-muted-foreground"}`}>
+                          {status === "sent" ? "Enviado" : status === "skipped" ? "Pulado" : "Na fila"}
+                        </p>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-foreground truncate">{f.nome}</p>
-                        {f.telefone && <p className="text-xs text-muted-foreground truncate">{f.telefone}</p>}
-                      </div>
+                      {status === "pending" && <Button size="sm" variant="ghost" className="shrink-0 text-xs text-muted-foreground" onClick={() => skip(f.id)}>Pular</Button>}
                     </div>
-                    {status === "pending" && (
-                      <div className="flex flex-wrap gap-1.5 w-full sm:w-auto sm:shrink-0">
-                        {isNext && (
-                          <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white text-xs flex-1 sm:flex-none" onClick={() => openWhatsApp(f)}>
-                            <Smartphone className="h-3 w-3 mr-1" /> WhatsApp
-                          </Button>
-                        )}
-                        <Button size="sm" variant="ghost" className="text-xs text-muted-foreground flex-1 sm:flex-none" onClick={() => skip(f.id)}>
-                          Pular
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </ScrollArea>
+          </>
         )}
 
-        {!allDone && (
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground pt-2 border-t">
-            <span>✅ {sentCount} enviado(s)</span>
-            <span>⏭️ {skippedCount} pulado(s)</span>
-            <span>⏳ {fornecedores.length - sentCount - skippedCount} restante(s)</span>
-          </div>
-        )}
-
+        <div aria-label="Resumo da fila" className="grid shrink-0 grid-cols-3 gap-2 border-t border-border bg-background px-4 pt-3 text-center pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+          <div><p className="text-lg font-semibold tabular-nums text-primary">{sentCount}</p><p className="text-xs text-muted-foreground">Enviados</p></div>
+          <div><p className="text-lg font-semibold tabular-nums">{skippedCount}</p><p className="text-xs text-muted-foreground">Pulados</p></div>
+          <div><p className="text-lg font-semibold tabular-nums">{remainingCount}</p><p className="text-xs text-muted-foreground">Restantes</p></div>
+        </div>
       </DialogContent>
     </Dialog>
   );
