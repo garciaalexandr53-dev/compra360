@@ -1000,11 +1000,11 @@ const DashboardPage = () => {
 
                 <div className="grid grid-cols-2 gap-4 border-t border-border pt-4">
                   <div>
-                    <p className="text-sm text-muted-foreground">Produtos</p>
+                    <p className="text-sm text-muted-foreground whitespace-nowrap">Produtos</p>
                     <p className="text-2xl font-bold text-foreground mt-1">{itemCount}</p>
                   </div>
                   <div>
-                    <p className="text-sm text-muted-foreground">Fornecedores selecionados</p>
+                    <p className="text-sm text-muted-foreground whitespace-nowrap">Fornecedores</p>
                     <p className={`text-2xl font-bold mt-1 ${selectedSupplierCount > 0 ? "text-primary" : "text-foreground"}`}>{selectedSupplierCount}</p>
                   </div>
                 </div>
