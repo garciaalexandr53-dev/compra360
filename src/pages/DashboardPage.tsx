@@ -881,7 +881,7 @@ const DashboardPage = () => {
       <FornecedoresLojaBanner />
       <AppFuncionariosDiscoveryCard />
       <ItensCarregadosBanner cotacaoId={cotacaoAtiva?.id ?? null} />
-      {!showConclusao && state !== 1 && state !== 2 && state !== 5 && <CockpitCard acao={cockpitAcao} />}
+      {!showConclusao && state !== 1 && state !== 2 && state !== 3 && state !== 5 && <CockpitCard acao={cockpitAcao} />}
       <div className="animate-fade-in">
 
 
@@ -983,50 +983,72 @@ const DashboardPage = () => {
 
         {/* ── STATE 3: Products added, awaiting send ── */}
         {state === 3 && (
-          <div className="space-y-5">
-            <div>
-              <Badge variant="secondary" className="mb-2 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800">🟡 Aguardando envio</Badge>
-              <h1 className="text-fluid-title font-bold text-foreground">Cotação pronta! Envie para os fornecedores</h1>
-            </div>
+          <div className="space-y-4">
             <Card>
-              <CardContent className="p-4 flex items-center justify-between">
-                <div className="text-sm text-muted-foreground">
-                  <span className="font-bold text-foreground text-lg">{itemCount}</span> produtos · <span className="font-bold text-foreground text-lg">{selectedSupplierCount}</span> fornecedores
+              <CardContent className="p-4 space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <h1 className="text-fluid-title font-bold text-foreground">Cotação atual</h1>
+                    <Badge variant="secondary" className="shrink-0 bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20">Aguardando envio</Badge>
+                  </div>
+                  {lojaAtiva && (
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Store className="h-4 w-4 shrink-0" /> {formatNomeLoja(lojaAtiva.nome)}
+                    </p>
+                  )}
                 </div>
+
+                <div className="grid grid-cols-2 gap-4 border-t border-border pt-4">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Produtos</p>
+                    <p className="text-2xl font-bold text-foreground mt-1">{itemCount}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Fornecedores selecionados</p>
+                    <p className={`text-2xl font-bold mt-1 ${selectedSupplierCount > 0 ? "text-primary" : "text-foreground"}`}>{selectedSupplierCount}</p>
+                  </div>
+                </div>
+
+                {selectedSupplierCount === 0 ? (
+                  <>
+                    <p className="text-sm text-muted-foreground">Selecione os fornecedores que receberão sua cotação.</p>
+                    <div className="space-y-2">
+                      <Button className="w-full h-12 gap-2 text-base" onClick={() => setSupplierModalOpen(true)}>
+                        <Users className="h-5 w-5" /> Selecionar fornecedores
+                      </Button>
+                      <Button variant="outline" className="w-full h-12 gap-2 text-base" disabled onClick={() => setSendQueueOpen(true)}>
+                        <Send className="h-5 w-5" /> Enviar cotação
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="flex items-center gap-2 text-sm font-medium text-primary">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" /> Fornecedores selecionados
+                    </p>
+                    <div className="space-y-2">
+                      <Button className="w-full h-12 gap-2 text-base" onClick={() => setSendQueueOpen(true)}>
+                        <Send className="h-5 w-5" /> Enviar cotação aos fornecedores
+                      </Button>
+                      <Button variant="outline" className="w-full h-12 gap-2 text-base" onClick={() => setSupplierModalOpen(true)}>
+                        <Users className="h-5 w-5" /> Alterar fornecedores
+                      </Button>
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
-            <Button
-              variant={selectedSupplierCount > 0 ? "outline" : "default"}
-              className={`w-full h-12 gap-2 text-base transition-all ${
-                selectedSupplierCount > 0
-                  ? "border-green-500 dark:border-green-600 text-green-700 dark:text-green-400"
-                  : ""
-              }`}
-              onClick={() => setSupplierModalOpen(true)}
-            >
-              {selectedSupplierCount > 0 ? <CheckCircle2 className="h-5 w-5" /> : <Users className="h-5 w-5" />}
-              {selectedSupplierCount > 0 ? `${selectedSupplierCount} fornecedor(es) selecionado(s) ✓` : "1. Selecionar fornecedores"}
-            </Button>
-            <Button
-              className={`w-full h-12 text-base gap-2 transition-all ${
-                selectedSupplierCount > 0
-                  ? "bg-gradient-to-r from-primary to-primary/80 shadow-lg"
-                  : ""
-              }`}
-              variant={selectedSupplierCount > 0 ? "default" : "outline"}
-              disabled={selectedSupplierCount === 0}
-              onClick={() => setSendQueueOpen(true)}
-            >
-              <Send className="h-5 w-5" /> 2. Enviar para todos
-            </Button>
             <DashboardProgress currentStep={2} />
-            <Card className="border-dashed border-primary/30 bg-primary/5 cursor-pointer hover:bg-primary/10 transition-colors" onClick={runFornSuggestion}>
-              <CardContent className="p-3 flex items-center gap-3">
-                <Lightbulb className="h-4 w-4 text-primary shrink-0" />
-                <div className="text-xs text-muted-foreground">
-                  💡 Quer sugestões de fornecedores baseadas no histórico?
-                </div>
-                <Button size="sm" variant="ghost" className="shrink-0 text-xs text-primary">Ver sugestões</Button>
+            <Card>
+              <CardContent className="p-0">
+                <Button variant="ghost" className="w-full h-auto justify-start gap-3 p-4 text-left whitespace-normal" onClick={runFornSuggestion}>
+                  <Lightbulb className="h-5 w-5 text-primary shrink-0" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">Sugestões de fornecedores</span>
+                    <span className="block text-xs font-normal text-muted-foreground mt-1">Recomendações com base no histórico de compras.</span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                </Button>
               </CardContent>
             </Card>
           </div>

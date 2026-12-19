@@ -95,3 +95,8 @@
 - [x] Integrar orientações, seleção de loja e opções em seções compactas, preservando fluxos e planos.
 - [x] Validar uma/múltiplas lojas, faltantes, cotação ativa e planos no celular e computador com dados isolados.
 - [x] Conferir compilação e suíte, sem publicar ou alterar dados reais.
+
+## Visual do Estado 3 do Painel
+- [x] Consolidar status, loja, indicadores e ações, integrando as orientações e mantendo a IA discreta.
+- [x] Validar cenários com e sem fornecedores no celular e computador, sem gravações nem envios.
+- [x] Conferir compilação e suíte, sem publicar.
