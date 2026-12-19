@@ -69,7 +69,8 @@ export default function EconomiaAcumuladaCard({ resumo, lojaLabel, periodoLabel,
                 {cobertura.semBase}
               </p>
             )}
-            <p className="mt-2 text-[11px] text-muted-foreground">Calculada sobre os pedidos enviados de cotações finalizadas, comparados à média dos preços recebidos.</p>
+            {cobertura.origem && <p className="mt-2 text-[11px] text-muted-foreground" data-testid="economia-origem">{cobertura.origem}</p>}
+            <p className="mt-1 text-[11px] text-muted-foreground">Calculada sobre os pedidos enviados de cotações finalizadas, comparados à média dos preços recebidos.</p>
           </div>
         </>
       )}

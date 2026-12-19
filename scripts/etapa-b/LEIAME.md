@@ -13,3 +13,5 @@ Nada aqui é aplicado automaticamente. `migracao.sql` só vai para produção co
 Rodar em um Postgres 17 local e descartável (`env.sh` define a conexão e `reset_db`). Nunca apontar para o banco do projeto.
 
 Aplicar `migracao.sql` sempre em uma única transação (`psql --single-transaction`; a ferramenta de migração já faz isso). A seção 9 do script desfaz tudo se permissões, `search_path` ou privilégio elevado estiverem diferentes do esperado.
+
+`navegador/`: conferência do aplicativo no navegador com o backend inteiro simulado em memória (`sim.py`); nenhuma chamada chega ao banco do projeto. Copiar para `/tmp/browser/<pasta>/` e rodar `painel.py`, `fluxos.py` e `insights.py` com o servidor de desenvolvimento ligado.

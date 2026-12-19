@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
+import { compraEncerrada, finalizarCotacao, MENSAGEM_FALHA_FINALIZACAO } from "@/lib/finalizarCotacao";
 import { Loader2, CheckCircle2, Printer, FileText, MessageSquare, ChevronDown, Smartphone, ArrowLeft, Zap, SlidersHorizontal, TrendingUp, Sparkles, RefreshCw, AlertTriangle, Check, ArrowRightLeft, Send } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import NegociacaoModal from "@/components/analise/NegociacaoModal";
@@ -1437,28 +1438,19 @@ const AnalisePage = () => {
 
       <SendOrdersModal open={sendQueueOpen} onOpenChange={setSendQueueOpen} cotacaoId={cotacaoAtiva?.id ?? null} orders={fornecedoresComPedido.map(o => ({ fornecedor: o.fornecedor, items: o.items, total: o.total }))} onSendOrder={(f) => sendWhatsApp(f)} onConclude={async () => {
         if (cotacaoAtiva?.id) {
-          const _now = new Date();
-          await supabase.from("cotacoes").update({ status: "finalizada", finalizada_at: _now.toISOString(), nome: `Cotação ${_now.toLocaleDateString("pt-BR")}` }).eq("id", cotacaoAtiva.id);
-          // Garantia: todo fornecedor que já recebeu o envio tem o pedido marcado
-          // como enviado, para aparecer na conferência da loja.
-          const { data: enviados } = await supabase
-            .from("cotacao_fornecedores")
-            .select("fornecedor_id")
-            .eq("cotacao_id", cotacaoAtiva.id)
-            .eq("status_envio", "enviado");
-          const idsEnviados = (enviados ?? []).map(e => e.fornecedor_id);
-          if (idsEnviados.length > 0) {
-            await supabase
-              .from("pedidos")
-              .update({ status: "enviado" as any, enviado_at: _now.toISOString() })
-              .eq("cotacao_id", cotacaoAtiva.id)
-              .eq("status", "rascunho" as any)
-              .in("fornecedor_id", idsEnviados);
+          // Conclusão transacional: os pedidos de fornecedores com envio registrado são
+          // marcados e a cotação é finalizada na mesma operação (ou nada acontece).
+          const resultado = await finalizarCotacao(cotacaoAtiva.id, { marcarPedidosEnviados: true });
+          if (!compraEncerrada(resultado)) {
+            toast.error(resultado.situacao === "falha" ? resultado.mensagem : MENSAGEM_FALHA_FINALIZACAO);
+            queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
+            return;
           }
           queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
           queryClient.invalidateQueries({ queryKey: ["pedidos"] });
           queryClient.invalidateQueries({ queryKey: ["last-cotacao"] });
           queryClient.invalidateQueries({ queryKey: ["pedidos-enviados-cotacao"] });
+          queryClient.invalidateQueries({ queryKey: ["economy-estimate-conclusao"] });
         }
         navigate("/dashboard");
       }} />

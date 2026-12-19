@@ -181,6 +181,6 @@
 - [x] Etapa B (ajuste final): envio após a finalização não recalcula; registro deixa de ser vigente e a compra é calculada na hora. Reversão não destrutiva (`reversao.sql`) e `reativacao.sql`.
 - [x] Etapa B (revisão de segurança): `search_path` vazio, só os dois disparos como SECURITY DEFINER, conferência final na migração, `finalizar_cotacao` confere o resultado, leitura segue o acesso a cotações e lojas, reativação compara a composição dos pedidos.
 - [x] Etapa B (produção): migração aplicada em 19/12/2026 (`drizzle/migrations/0007_etapa_b_economia_historica.sql`, idêntica a `scripts/etapa-b/migracao.sql`); validada com cotação de teste isolada, já apagada; nenhum preenchimento retroativo.
-- [ ] Etapa B (app): ler os registros nos Insights e no cartão de teste, identificar "calculada na hora" e adotar `finalizar_cotacao` — depende da migração.
+- [x] Etapa B (app): conclusão transacional nos quatro pontos de finalização; Compra finalizada, Painel, Insights e cartão de teste leem o registro congelado quando válido e identificam o valor calculado na hora. Não publicado.
 - [ ] Compras antigas: preenchimento "reconstruído" — autorização separada.
 - [ ] Total histórico que soma pedidos em rascunho (aguarda autorização).

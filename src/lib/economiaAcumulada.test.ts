@@ -69,7 +69,7 @@ describe("economia acumulada", () => {
     ];
     const e = calcularEconomiaAcumulada([cot("p1"), cot("p2")], pedidos, produtos, precos);
     expect(e).toMatchObject({ totalComparado: 20, custoMedio: 30, economia: 10, cotacoesCompletas: 0, cotacoesParciais: 2, itensSemMedia: 1 });
-    expect(apresentarCobertura(e)).toEqual({ consideradas: "2 cotações consideradas", detalhe: "2 com comparação parcial.", semBase: null });
+    expect(apresentarCobertura(e)).toEqual({ consideradas: "2 cotações consideradas", detalhe: "2 com comparação parcial.", semBase: null, origem: "0 cotações com economia congelada na finalização · 2 calculadas na hora." });
   });
 
   it("com pedidos repetidos usa o enviado mais recente e nunca um rascunho posterior", () => {
@@ -114,11 +114,61 @@ describe("economia acumulada", () => {
 
   it("escreve a cobertura com singular e plural", () => {
     const base = calcularEconomiaAcumulada([cot("ref")], refPedidos, refProdutos, refPrecos);
-    expect(apresentarCobertura({ ...base, cotacoesSemBase: 1 })).toEqual({
+    expect(apresentarCobertura({ ...base, cotacoesSemBase: 1 })).toMatchObject({
       consideradas: "1 cotação considerada", detalhe: "1 com comparação completa.", semBase: "1 cotação sem dados suficientes para calcular a economia.",
     });
-    expect(apresentarCobertura({ ...base, cotacoesConsideradas: 18, cotacoesCompletas: 16, cotacoesParciais: 2, cotacoesSemBase: 30 })).toEqual({
+    expect(apresentarCobertura({ ...base, cotacoesConsideradas: 18, cotacoesCompletas: 16, cotacoesParciais: 2, cotacoesSemBase: 30 })).toMatchObject({
       consideradas: "18 cotações consideradas", detalhe: "16 com comparação completa e 2 com comparação parcial.", semBase: "30 cotações sem dados suficientes para calcular a economia.",
     });
+  });
+});
+
+describe("economia acumulada com registros congelados", () => {
+  const FIM = "2026-10-02T10:00:00Z";
+  const reg = (cotacao_id: string, extra: any = {}) => ({
+    cotacao_id, finalizada_at: FIM, origem: "finalizacao", metodologia_versao: 1, situacao: "economia", cobertura: "completa",
+    custo_medio: 220.86, total_comparado: 173.82, economia: 47.04, percentual: 21.3, total_enviado: 173.82,
+    itens_comparados: 2, itens_sem_media: 0, pedidos_ids: ["pr"], vigente: true, ...extra,
+  });
+  const pedidosRef = refPedidos.map((p) => ({ ...p, total: 173.82 }));
+  const precosTriplicados = refPrecos.map((p) => ({ ...p, preco: p.preco * 3 }));
+
+  it("compras antigas, sem registro, seguem calculadas na hora", () => {
+    const e = calcularEconomiaAcumulada([cot("ref")], pedidosRef, refProdutos, refPrecos, []);
+    expect(e).toMatchObject({ economia: 47.04, cotacoesCongeladas: 0, cotacoesCalculadasNaHora: 1 });
+  });
+
+  it("valor congelado não muda com preços ou produtos alterados depois da conclusão", () => {
+    const e = calcularEconomiaAcumulada([cot("ref")], pedidosRef, [], precosTriplicados, [reg("ref")]);
+    expect(e).toMatchObject({ custoMedio: 220.86, totalComparado: 173.82, economia: 47.04, percentual: 21.3, cotacoesConsideradas: 1, cotacoesCompletas: 1, cotacoesCongeladas: 1, cotacoesCalculadasNaHora: 0 });
+  });
+
+  it("registro incompatível com os pedidos atuais não é usado: a compra é calculada na hora", () => {
+    const e = calcularEconomiaAcumulada([cot("ref")], pedidosRef, refProdutos, refPrecos, [reg("ref", { economia: 999, pedidos_ids: ["outro"] })]);
+    expect(e).toMatchObject({ economia: 47.04, cotacoesCongeladas: 0, cotacoesCalculadasNaHora: 1 });
+  });
+
+  it("mistura congeladas e calculadas sem duplicar, mesmo com cotação ou registro repetidos", () => {
+    const produtos = [...refProdutos, cp("n1", "neg", "Arroz")];
+    const precos = [...refPrecos, preco("n1", "a", 10), preco("n1", "b", 20)];
+    const pedidos = [...pedidosRef, pedido("pn", "neg", "b", [item("Arroz", 10, 1, 200)])];
+    const e = calcularEconomiaAcumulada([cot("ref"), cot("neg"), cot("ref")], pedidos, produtos, precos, [reg("ref"), reg("ref")]);
+    expect(e).toMatchObject({ custoMedio: 370.86, totalComparado: 373.82, economia: -2.96, cotacoesConsideradas: 2, cotacoesCongeladas: 1, cotacoesCalculadasNaHora: 1 });
+    expect(apresentarCobertura(e).origem).toBe("1 cotação com economia congelada na finalização · 1 calculada na hora.");
+  });
+
+  it("cotação reaberta sai do acumulado e o registro antigo não entra", () => {
+    const e = calcularEconomiaAcumulada([cot("ref", { status: "ativa", finalizada_at: null })], pedidosRef, refProdutos, refPrecos, [reg("ref", { vigente: false })]);
+    expect(e).toMatchObject({ situacao: "sem-base", cotacoesConsideradas: 0, cotacoesCongeladas: 0, cotacoesCalculadasNaHora: 0 });
+    expect(apresentarCobertura(e).origem).toBeNull();
+  });
+
+  it("registro congelado parcial, negativo e sem base mantêm a cobertura gravada", () => {
+    const parcial = calcularEconomiaAcumulada([cot("ref")], pedidosRef, [], [], [reg("ref", { cobertura: "parcial", itens_sem_media: 1 })]);
+    expect(parcial).toMatchObject({ cotacoesParciais: 1, cotacoesCompletas: 0, itensSemMedia: 1 });
+    const acima = calcularEconomiaAcumulada([cot("ref")], pedidosRef, [], [], [reg("ref", { situacao: "acima", custo_medio: 100, total_comparado: 110, economia: -10, percentual: -10 })]);
+    expect(acima).toMatchObject({ situacao: "acima", economia: -10 });
+    const semBase = calcularEconomiaAcumulada([cot("ref")], pedidosRef, [], [], [reg("ref", { situacao: "sem-base", cobertura: "sem-base", custo_medio: null, total_comparado: null, economia: null, percentual: null })]);
+    expect(semBase).toMatchObject({ situacao: "sem-base", cotacoesSemBase: 1, cotacoesConsideradas: 0, cotacoesCongeladas: 1 });
   });
 });

@@ -1,11 +1,13 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { obterPrazoCotacao, lojaPronta } from "@/lib/prazoCotacao";
 import { abrirLinkExterno } from "@/lib/abrirLinkExterno";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchPrecosByCpIds } from "@/lib/supabaseHelpers";
-import { pedidoFoiEnviado, podeMostrarConclusao, calcularEconomiaEnviada } from "@/lib/conclusaoPedidos";
-import { apresentarEconomia, type EconomiaVsMedia } from "@/lib/economiaVsMedia";
+import { pedidoFoiEnviado, podeMostrarConclusao } from "@/lib/conclusaoPedidos";
+import { apresentarEconomia } from "@/lib/economiaVsMedia";
+import { carregarEconomiaDaCotacao, type EconomiaComOrigem } from "@/lib/economiaCongelada";
+import { compraEncerrada, finalizarCotacao, MENSAGEM_FALHA_FINALIZACAO } from "@/lib/finalizarCotacao";
 import { calcularEconomiaAcumulada, carregarEconomiaAcumulada } from "@/lib/economiaAcumulada";
 import { downloadCotacaoPdfById } from "@/lib/cotacaoPdfById";
 import { useLojaAtiva } from "@/hooks/useLojaAtiva";
@@ -73,7 +75,7 @@ const DashboardPage = () => {
     enabled: isTrial,
     queryFn: async () => {
       const dados = await carregarEconomiaAcumulada(lojaAtiva?.id);
-      const resumo = calcularEconomiaAcumulada(dados.cotacoes, dados.pedidos, dados.produtos, dados.precos);
+      const resumo = calcularEconomiaAcumulada(dados.cotacoes, dados.pedidos, dados.produtos, dados.precos, dados.registros);
       const produtosUnicos = new Set(dados.produtos.map((cp: any) => cp.produto_id).filter(Boolean));
       // Benefício comercial só com economia positiva e base de comparação.
       return { totalProdutos: produtosUnicos.size, economiaTotal: resumo.situacao === "economia" ? resumo.economia : 0 };
@@ -418,7 +420,7 @@ const DashboardPage = () => {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("pedidos")
-        .select("fornecedor_id, total, itens, status, enviado_at, fornecedores(nome)")
+        .select("id, fornecedor_id, total, itens, status, enviado_at, created_at, fornecedores(nome)")
         .eq("cotacao_id", cotacaoConclusao!.id);
       if (error) throw error;
       return (data || []) as any[];
@@ -426,15 +428,13 @@ const DashboardPage = () => {
   });
 
   const { data: economyEstimate } = useQuery({
-    queryKey: ["economy-estimate-conclusao", conclusaoId, pedidosEnviados],
+    queryKey: ["economy-estimate-conclusao", conclusaoId, cotacaoConclusao?.status, cotacaoConclusao?.finalizada_at, pedidosEnviados],
     enabled: !!conclusaoId && pedidosEnviados.length > 0,
-    queryFn: async () => {
-      const { data: cps, error } = await supabase.from("cotacao_produtos")
-        .select("id, nome, produtos(nome)").eq("cotacao_id", conclusaoId!);
-      if (error) throw error;
-      const precos = await fetchPrecosByCpIds<any>((cps || []).map(cp => cp.id), "cotacao_produto_id, preco");
-      return calcularEconomiaEnviada(pedidosEnviados, cps || [], precos);
-    },
+    // Compra finalizada: valor congelado na finalização, quando válido; senão, calculado na hora.
+    queryFn: () => carregarEconomiaDaCotacao(
+      { id: conclusaoId!, status: cotacaoConclusao!.status, finalizada_at: cotacaoConclusao!.finalizada_at },
+      pedidosEnviados,
+    ),
   });
 
   // Check if all pedidos are sent → show conclusion
@@ -445,6 +445,8 @@ const DashboardPage = () => {
   useEffect(() => { setShowConclusao(false); }, [conclusaoId]);
 
   const conclusionDismissKey = `conclusao-vista-${cotacaoConclusao?.id}`;
+  const finalizandoRef = useRef<string | null>(null);
+  const falhaAvisadaRef = useRef(new Set<string>());
   useEffect(() => {
     if (allPedidosSent && cotacaoConclusao?.id) {
       // Após reabrir, só finaliza de novo quando algum pedido for reenviado.
@@ -459,18 +461,32 @@ const DashboardPage = () => {
         if (!houveReenvio) return;
         try { localStorage.removeItem(`reaberta-${cotacaoConclusao.id}`); } catch {}
       }
-      // Auto-finalize the cotação when all orders are sent
+      const mostrar = () => {
+        try {
+          const dismissed = localStorage.getItem(conclusionDismissKey);
+          if (!dismissed) setShowConclusao(true);
+        } catch { setShowConclusao(true); }
+      };
+      // Auto-finalize the cotação when all orders are sent. A tela de conclusão só aparece
+      // depois de a finalização ser confirmada; tentativa repetida não altera nada.
       if (cotacaoConclusao.status === "ativa") {
-        const _now = new Date();
-        supabase.from("cotacoes").update({ status: "finalizada", finalizada_at: _now.toISOString(), nome: `Cotação ${_now.toLocaleDateString("pt-BR")}` }).eq("id", cotacaoConclusao.id).then(() => {
+        const id = cotacaoConclusao.id;
+        if (finalizandoRef.current === id) return;
+        finalizandoRef.current = id;
+        finalizarCotacao(id).then((resultado) => {
+          finalizandoRef.current = null;
+          if (!compraEncerrada(resultado)) {
+            if (!falhaAvisadaRef.current.has(id)) { falhaAvisadaRef.current.add(id); toast.error(MENSAGEM_FALHA_FINALIZACAO); }
+            return;
+          }
           queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
           queryClient.invalidateQueries({ queryKey: ["last-cotacao"] });
+          queryClient.invalidateQueries({ queryKey: ["economy-estimate-conclusao"] });
+          mostrar();
         });
+        return;
       }
-      try {
-        const dismissed = localStorage.getItem(conclusionDismissKey);
-        if (!dismissed) setShowConclusao(true);
-      } catch { setShowConclusao(true); }
+      mostrar();
     }
   }, [allPedidosSent, cotacaoConclusao?.id, conclusionDismissKey, pedidosEnviados]);
 
@@ -494,7 +510,7 @@ const DashboardPage = () => {
   const [conclusaoSnapshot, setConclusaoSnapshot] = useState<{
     cotacaoId: string;
     pedidos: typeof pedidoResumos;
-    economia: EconomiaVsMedia | null;
+    economia: EconomiaComOrigem | null;
     itensSemPreco: string[];
   } | null>(null);
 
@@ -517,8 +533,10 @@ const DashboardPage = () => {
     setNovaCotacaoLoading(true);
     try {
       // Finalize current
-      const _nowFin = new Date();
-      if (cotacaoConclusao.status === "ativa") await supabase.from("cotacoes").update({ status: "finalizada", finalizada_at: _nowFin.toISOString(), nome: `Cotação ${_nowFin.toLocaleDateString("pt-BR")}` }).eq("id", cotacaoConclusao.id);
+      if (cotacaoConclusao.status === "ativa") {
+        const resultado = await finalizarCotacao(cotacaoConclusao.id);
+        if (!compraEncerrada(resultado)) throw new Error(MENSAGEM_FALHA_FINALIZACAO);
+      }
       
       // Create new
       const nome = `Cotação ${format(new Date(), "dd/MM/yyyy HH:mm")}`;
@@ -1252,6 +1270,7 @@ const DashboardPage = () => {
                       {ap.percentual && <p className="text-[11px] text-muted-foreground">{ap.percentual}</p>}
                       <p className="text-[11px] leading-relaxed text-muted-foreground">Com base nos pedidos já enviados e nos preços recebidos nesta cotação.</p>
                       {ap.cobertura && <p className="text-[11px] leading-relaxed text-muted-foreground">{ap.cobertura}</p>}
+                      {economyEstimate.origem === "calculada" && <p className="text-[11px] leading-relaxed text-muted-foreground" data-testid="economia-origem">Valor calculado na hora.</p>}
                       {isTrial && ap.situacao === "economia" && (
                         <Button size="sm" variant="outline" className="mt-2 w-full h-auto min-h-9 whitespace-normal text-xs" onClick={() => setShowPlanos(true)}>
                           {primeiroNome ? `${primeiroNome}, ative` : "Ative"} o Business e continue economizando

@@ -15,7 +15,7 @@ interface PedidoResumo {
 
 interface Props {
   /** Economia dos pedidos enviados vs. média cotada; null enquanto não calculada. */
-  economyEstimate: EconomiaVsMedia | null;
+  economyEstimate: (EconomiaVsMedia & { origem?: "congelada" | "calculada" | "atual" }) | null;
   pedidos: PedidoResumo[];
   lojaNome?: string;
   /** Nomes dos itens que não receberam preço de nenhum fornecedor. */
@@ -107,6 +107,7 @@ const ConclusaoScreen = ({ economyEstimate, pedidos, lojaNome, itensSemPreco = [
                   <p className={`mt-1 tracking-tight ${economia.situacao === "sem-base" ? "text-base font-medium" : "text-3xl font-bold"} ${economia.classe}`}>{economia.valor}</p>
                   {economia.percentual && <p className="mt-1 text-xs text-muted-foreground">{economia.percentual}</p>}
                   {economia.cobertura && <p className="mt-1 text-xs text-muted-foreground">{economia.cobertura}</p>}
+                  {economyEstimate?.origem === "calculada" && <p className="mt-1 text-[11px] text-muted-foreground" data-testid="economia-origem">Valor calculado na hora.</p>}
                 </div>
               )}
 

@@ -44,6 +44,7 @@ import {
 import type { Tables } from "@/integrations/supabase/types";
 import EconomiaAcumuladaCard from "@/components/historico/EconomiaAcumuladaCard";
 import { calcularEconomiaAcumulada, carregarPedidosEnviados, dataReferenciaCotacao } from "@/lib/economiaAcumulada";
+import { carregarRegistrosEconomia } from "@/lib/economiaCongelada";
 import BackToLojaButton from "@/components/shared/BackToLojaButton";
 import { formatNomeLoja } from "@/lib/masks";
 
@@ -937,10 +938,16 @@ const HistoricoPage = () => {
     enabled: activeTab === "insights" && finalizadasIds.length > 0,
     queryFn: () => carregarPedidosEnviados(finalizadasIds),
   });
+  // Registros congelados na finalização; se a leitura falhar, volta vazio e tudo é calculado na hora.
+  const { data: registrosEconomia, isLoading: registrosEconomiaLoading } = useQuery({
+    queryKey: ["historico-economias-registradas", finalizadasIds.join(",")],
+    enabled: activeTab === "insights" && finalizadasIds.length > 0,
+    queryFn: () => carregarRegistrosEconomia(finalizadasIds),
+  });
   const economiaAcumulada = useMemo(() => {
-    if (!batchDetails || (!pedidosEnviadosHist && finalizadasIds.length > 0)) return null;
-    return calcularEconomiaAcumulada(insightsFilteredCotacoes, pedidosEnviadosHist ?? [], batchDetails.cps, batchDetails.precos);
-  }, [batchDetails, pedidosEnviadosHist, finalizadasIds.length, insightsFilteredCotacoes]);
+    if (!batchDetails || ((!pedidosEnviadosHist || !registrosEconomia) && finalizadasIds.length > 0)) return null;
+    return calcularEconomiaAcumulada(insightsFilteredCotacoes, pedidosEnviadosHist ?? [], batchDetails.cps, batchDetails.precos, registrosEconomia ?? []);
+  }, [batchDetails, pedidosEnviadosHist, registrosEconomia, finalizadasIds.length, insightsFilteredCotacoes]);
   const economiaLojaLabel = insightsLojaId === null
     ? (lojaAtiva?.nome ? formatNomeLoja(lojaAtiva.nome) : "Todas as lojas")
     : insightsLojaId === "all" ? "Todas as lojas"
@@ -1768,7 +1775,7 @@ const HistoricoPage = () => {
                 resumo={economiaAcumulada}
                 lojaLabel={economiaLojaLabel}
                 periodoLabel={economiaPeriodoLabel}
-                carregando={pedidosEnviadosLoading}
+                carregando={pedidosEnviadosLoading || registrosEconomiaLoading}
                 erro={!!pedidosEnviadosError}
               />
 

@@ -1,4 +1,5 @@
 import { calcularEconomiaEnviada, pedidoFoiEnviado } from "./conclusaoPedidos";
+import { carregarRegistrosEconomia, economiaDoRegistro, registroCompativel, type RegistroEconomia } from "./economiaCongelada";
 import type { EconomiaVsMedia, SituacaoEconomia } from "./economiaVsMedia";
 import { fetchAllRows, fetchPrecosByCpIds } from "./supabaseHelpers";
 
@@ -17,6 +18,10 @@ export interface EconomiaAcumulada extends EconomiaVsMedia {
   cotacoesParciais: number;
   /** Compras enviadas sem dados suficientes: sem itens gravados no pedido ou sem dois preços válidos. */
   cotacoesSemBase: number;
+  /** Compras cujo valor veio do registro gravado na finalização. */
+  cotacoesCongeladas: number;
+  /** Compras sem registro válido (antigas, alteradas ou com falha), calculadas na hora. */
+  cotacoesCalculadasNaHora: number;
 }
 
 const centavos = (valor: number) => Math.round((valor + Number.EPSILON) * 100) / 100;
@@ -48,10 +53,20 @@ export function pedidosEnviadosValidos<T extends { cotacao_id: string; fornecedo
 
 /**
  * Economia acumulada dos pedidos enviados de cotações finalizadas, pela mesma conta das demais telas.
- * Cada cotação entra uma única vez, com os pedidos atuais. Cotações sem pedido enviado ficam fora;
+ * Cada cotação entra uma única vez: com o registro congelado na finalização quando ele é válido
+ * para os pedidos atuais; senão, calculada na hora. Cotações sem pedido enviado ficam fora;
  * compras sem dados suficientes são contadas à parte e nunca viram economia zero.
+ * Cotação reaberta deixa de ser finalizada e sai do acumulado até a nova finalização.
  */
-export function calcularEconomiaAcumulada(cotacoes: CotacaoAcumulada[], pedidos: any[], produtos: any[], precos: any[]): EconomiaAcumulada {
+export function calcularEconomiaAcumulada(cotacoes: CotacaoAcumulada[], pedidos: any[], produtos: any[], precos: any[], registros: RegistroEconomia[] = []): EconomiaAcumulada {
+  const registroPorCotacao = new Map<string, RegistroEconomia>();
+  for (const r of registros) if (r?.vigente) registroPorCotacao.set(r.cotacao_id, r);
+  const todosPorCotacao = new Map<string, any[]>();
+  for (const p of pedidos) {
+    if (!pedidoFoiEnviado(p)) continue;
+    if (!todosPorCotacao.has(p.cotacao_id)) todosPorCotacao.set(p.cotacao_id, []);
+    todosPorCotacao.get(p.cotacao_id)!.push(p);
+  }
   const pedidosPorCotacao = new Map<string, any[]>();
   for (const p of pedidosEnviadosValidos(pedidos)) {
     if (!pedidosPorCotacao.has(p.cotacao_id)) pedidosPorCotacao.set(p.cotacao_id, []);
@@ -73,20 +88,25 @@ export function calcularEconomiaAcumulada(cotacoes: CotacaoAcumulada[], pedidos:
   }
 
   let custoMedio = 0, totalComparado = 0, itensComparados = 0, itensSemMedia = 0;
-  let completas = 0, parciais = 0, semBase = 0;
+  let completas = 0, parciais = 0, semBase = 0, congeladas = 0, naHora = 0;
   const vistas = new Set<string>();
   for (const cot of cotacoes) {
     if (cot.status !== "finalizada" || vistas.has(cot.id)) continue;
     vistas.add(cot.id);
     const enviados = pedidosPorCotacao.get(cot.id);
     if (!enviados?.length) continue;
-    const e = calcularEconomiaEnviada(enviados, produtosPorCotacao.get(cot.id) ?? [], precosPorCotacao.get(cot.id) ?? []);
+    const registro = registroPorCotacao.get(cot.id);
+    const congelada = registroCompativel(registro, cot, todosPorCotacao.get(cot.id) ?? []);
+    if (congelada) congeladas += 1; else naHora += 1;
+    const e = congelada ? economiaDoRegistro(registro!)
+      : calcularEconomiaEnviada(enviados, produtosPorCotacao.get(cot.id) ?? [], precosPorCotacao.get(cot.id) ?? []);
     if (e.situacao === "sem-base") { semBase += 1; continue; }
     custoMedio += e.custoMedio;
     totalComparado += e.totalComparado;
     itensComparados += e.itensComparados;
     itensSemMedia += e.itensSemMedia;
-    if (e.itensSemMedia === 0 && enviados.every(temItens)) completas += 1; else parciais += 1;
+    const completa = congelada ? registro!.cobertura === "completa" : e.itensSemMedia === 0 && enviados.every(temItens);
+    if (completa) completas += 1; else parciais += 1;
   }
 
   const base = centavos(custoMedio);
@@ -106,6 +126,8 @@ export function calcularEconomiaAcumulada(cotacoes: CotacaoAcumulada[], pedidos:
     cotacoesCompletas: completas,
     cotacoesParciais: parciais,
     cotacoesSemBase: semBase,
+    cotacoesCongeladas: congeladas,
+    cotacoesCalculadasNaHora: naHora,
   };
 }
 
@@ -121,6 +143,10 @@ export function apresentarCobertura(e: EconomiaAcumulada) {
     detalhe: partes.length ? `${partes.join(" e ")}.` : null,
     semBase: e.cotacoesSemBase
       ? `${plural(e.cotacoesSemBase, "cotação sem dados suficientes", "cotações sem dados suficientes")} para calcular a economia.`
+      : null,
+    /** De onde vêm os valores: gravados na finalização ou calculados na hora. */
+    origem: e.cotacoesCongeladas + e.cotacoesCalculadasNaHora > 0
+      ? `${plural(e.cotacoesCongeladas, "cotação com economia congelada", "cotações com economia congelada")} na finalização · ${plural(e.cotacoesCalculadasNaHora, "calculada", "calculadas")} na hora.`
       : null,
   };
 }
@@ -150,8 +176,9 @@ export async function carregarEconomiaAcumulada(lojaId?: string | null) {
     (q) => { const f = q.eq("status", "finalizada").order("id"); return lojaId ? f.eq("loja_id", lojaId) : f; },
   );
   const ids = cotacoes.map((c) => c.id);
-  if (!ids.length) return { cotacoes, pedidos: [], produtos: [], precos: [] };
+  if (!ids.length) return { cotacoes, pedidos: [], produtos: [], precos: [], registros: [] as RegistroEconomia[] };
   const pedidos = await carregarPedidosEnviados(ids);
+  const registros = await carregarRegistrosEconomia(ids);
   const produtos: any[] = [];
   for (let i = 0; i < ids.length; i += CHUNK) {
     const slice = ids.slice(i, i + CHUNK);
@@ -162,5 +189,5 @@ export async function carregarEconomiaAcumulada(lojaId?: string | null) {
     ));
   }
   const precos = await fetchPrecosByCpIds<any>(produtos.map((cp) => cp.id), "cotacao_produto_id, fornecedor_id, preco", (q) => q.gt("preco", 0).order("id"));
-  return { cotacoes, pedidos, produtos, precos };
+  return { cotacoes, pedidos, produtos, precos, registros };
 }

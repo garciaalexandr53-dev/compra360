@@ -118,4 +118,16 @@ describe("ConclusaoScreen", () => {
     );
     expect(confetti).toHaveBeenCalledTimes(1);
   });
+
+  it("identifica o valor calculado na hora e não marca o valor congelado nem a cotação em andamento", () => {
+    const base = props.economyEstimate!;
+    const { unmount } = renderConclusao({ economyEstimate: { ...base, origem: "calculada" } as any });
+    expect(screen.getByTestId("economia-origem").textContent).toBe("Valor calculado na hora.");
+    unmount();
+    const congelada = renderConclusao({ economyEstimate: { ...base, origem: "congelada" } as any });
+    expect(screen.queryByTestId("economia-origem")).toBeNull();
+    congelada.unmount();
+    renderConclusao({ economyEstimate: { ...base, origem: "atual" } as any });
+    expect(screen.queryByTestId("economia-origem")).toBeNull();
+  });
 });
