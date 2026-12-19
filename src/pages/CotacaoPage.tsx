@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Search, Save, RefreshCw, FileWarning, Filter, Users, Sparkles, Wand2, MoreHorizontal, FileSpreadsheet, RotateCcw, Copy, HelpCircle, ClipboardCopy, Trash2, Target, ArrowLeft, ArrowRight, AlertTriangle } from "lucide-react";
@@ -23,6 +24,7 @@ import ModalQtySugestao from "@/components/cotacao/ModalQtySugestao";
 import ModalFornecedorSugestao from "@/components/cotacao/ModalFornecedorSugestao";
 import TabelaCotacao from "@/components/cotacao/TabelaCotacao";
 import { getCotacaoNome, getCotacaoEmbalagem } from "@/lib/buscaProdutos";
+import { preservarPrecosEditados } from "@/lib/precosEdicaoCotacao";
 import { buildUndoInsert } from "@/lib/undoCotacaoProduto";
 import ReviewFooter from "@/components/cotacao/ReviewFooter";
 
@@ -51,7 +53,8 @@ const CotacaoPage = () => {
   const { lojaAtiva } = useLojaAtiva();
   const { user } = useAuth();
   const { checkPlan, checkLimit, showPlanos, setShowPlanos } = useFeatureCheck();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const visualizacao = searchParams.get("visualizacao") === "produto" ? "produto" : "matriz";
   const navigate = useNavigate();
   const isReviewMode = searchParams.get("review") === "1";
   const isFromDashboard = searchParams.get("from") === "dashboard" || isReviewMode;
@@ -283,10 +286,13 @@ const CotacaoPage = () => {
     return () => { supabase.removeChannel(channel); };
   }, [cotacaoAtiva?.id, queryClient]);
 
+  const seededPricesRef = useRef<Record<string, Record<string, string>>>({});
   useEffect(() => {
     const lp: Record<string, Record<string, string>> = {};
     cotacaoProdutos.forEach((cp) => { lp[cp.id] = {}; fornecedores.forEach((f) => { const val = priceMap[cp.id]?.[f.id]; lp[cp.id][f.id] = val !== null && val !== undefined ? formatNumber(val) : ""; }); });
-    setLocalPrices(lp);
+    const previousSeed = seededPricesRef.current;
+    setLocalPrices((previous) => preservarPrecosEditados(previous, previousSeed, lp));
+    seededPricesRef.current = lp;
   }, [cotacaoProdutos, fornecedores, priceMap]);
 
   // ── Mutations ──
@@ -832,7 +838,7 @@ const CotacaoPage = () => {
       <div className="px-3 pt-2 empty:hidden">
         <BackToLojaButton />
       </div>
-      <header className="shrink-0 border-b bg-card px-3 py-3 sm:px-4 space-y-3">
+      <header className={`shrink-0 border-b bg-card px-3 sm:px-4 ${visualizacao === "produto" ? "py-2 space-y-2" : "py-3 space-y-3"}`}>
         <div className="flex items-center gap-2">
           {isFromDashboard && (
             <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Voltar ao Painel" onClick={() => navigate("/dashboard")}>
@@ -860,7 +866,7 @@ const CotacaoPage = () => {
           </DropdownMenuContent>
         </DropdownMenu>
         </div>
-        <section aria-label="Resumo da cotação" className="rounded-lg bg-muted/40 p-3 space-y-2">
+        <section aria-label="Resumo da cotação" className={`rounded-lg bg-muted/40 ${visualizacao === "produto" ? "p-2 space-y-1" : "p-3 space-y-2"}`}>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs sm:text-sm">
             <span className="text-muted-foreground">{cotacaoProdutos.length} produtos · {fornecedores.length} fornecedores</span>
             <span className="font-semibold text-primary">{supplierProgress.responded} de {supplierProgress.total} respostas · {supplierProgress.percent}%</span>
@@ -873,6 +879,13 @@ const CotacaoPage = () => {
           />
           <Progress value={supplierProgress.percent} className="h-1.5" aria-label="Progresso das respostas" />
         </section>
+        <ToggleGroup type="single" value={visualizacao} aria-label="Visualização da cotação" className="grid grid-cols-2 rounded-lg bg-muted p-1" onValueChange={(value) => {
+          if (!value) return;
+          setSearchParams((prev) => { const next = new URLSearchParams(prev); if (value === "produto") next.set("visualizacao", "produto"); else next.delete("visualizacao"); return next; }, { replace: true });
+        }}>
+          <ToggleGroupItem value="matriz" className="h-9 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">Matriz</ToggleGroupItem>
+          <ToggleGroupItem value="produto" className="h-9 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">Por produto</ToggleGroupItem>
+        </ToggleGroup>
         <div aria-label="Ferramentas da cotação" className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -1002,8 +1015,9 @@ const CotacaoPage = () => {
         </button>
       </div>
 
-      <div className="shrink-0 px-3 py-1 text-[11px] text-muted-foreground sm:px-4">Deslize a matriz para comparar fornecedores.</div>
+      {visualizacao === "matriz" && <div className="shrink-0 px-3 py-1 text-[11px] text-muted-foreground sm:px-4">Deslize a matriz para comparar fornecedores.</div>}
       <TabelaCotacao
+        visualizacao={visualizacao}
         filteredItems={filteredItems}
         fornecedores={fornecedores}
         precos={precos}

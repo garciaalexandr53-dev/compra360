@@ -130,3 +130,8 @@
 - [x] Compactar cabeçalho, indicadores, prazo e ferramentas sem ações duplicadas.
 - [x] Melhorar títulos da matriz e preservar coluna fixa, rolagem e ação inferior.
 - [x] Validar celular e computador com dados isolados, testes e compilação, sem publicar.
+
+## Visualização Por produto
+- [x] Adicionar seletor e cards compartilhando edição, preços, classificação e totais da matriz.
+- [x] Validar alternância, expansão, filtros e edições em cotações pequenas/extensas no celular e computador.
+- [x] Executar suíte completa e conferir compilação, sem dados reais nem publicação.

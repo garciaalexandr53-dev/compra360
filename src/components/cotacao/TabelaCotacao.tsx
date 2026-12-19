@@ -1,4 +1,5 @@
-import { useRef, useState, useCallback } from "react";
+import { useRef, useState, useCallback, useEffect } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -65,6 +66,7 @@ interface TabelaCotacaoProps {
   onFieldBlur: (cpId: string, field: string, value: string, original: string) => void;
   onDeleteItem: (cpId: string) => void;
   isReviewMode?: boolean;
+  visualizacao?: "matriz" | "produto";
 }
 
 const TabelaCotacao = ({
@@ -86,7 +88,11 @@ const TabelaCotacao = ({
   onFieldBlur,
   onDeleteItem,
   isReviewMode = false,
+  visualizacao = "matriz",
 }: TabelaCotacaoProps) => {
+  const porProduto = visualizacao === "produto";
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
+  const [embalagemDrafts, setEmbalagemDrafts] = useState<Record<string, string>>({});
   const toastedRef = useRef<Set<string>>(new Set());
   const { lojaAtiva } = useLojaAtiva();
   const { isPro } = useSubscription();
@@ -96,6 +102,22 @@ const TabelaCotacao = ({
   const [fatorDrafts, setFatorDrafts] = useState<Record<string, string>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<{ cpId: string; nome: string } | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Keep field drafts during a view switch and while the existing save is pending.
+  // Release them once the shared query reflects the saved value.
+  useEffect(() => {
+    const clearSaved = (drafts: Record<string, string>, field: "quantidade" | "fator" | "embalagem") => {
+      const next = { ...drafts };
+      filteredItems.forEach((cp) => {
+        const saved = field === "quantidade" ? String(cp.quantidade || 1) : field === "fator" ? String(cp.fator_embalagem || 1) : cp.tipo_embalagem || cp.produto?.embalagem || "un";
+        if (next[cp.id] === saved) delete next[cp.id];
+      });
+      return Object.keys(next).length === Object.keys(drafts).length ? drafts : next;
+    };
+    setQtyDrafts((prev) => clearSaved(prev, "quantidade"));
+    setFatorDrafts((prev) => clearSaved(prev, "fator"));
+    setEmbalagemDrafts((prev) => clearSaved(prev, "embalagem"));
+  }, [filteredItems]);
 
   // "Respondeu" = qualquer preço registrado (inclusive 0 = marcou "Sem itens"),
   // alinhado ao critério do Dashboard/CotacaoPage.
@@ -150,8 +172,8 @@ const TabelaCotacao = ({
 
       {/* Table */}
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain" data-testid="matriz-precos">
-        <table className="w-full text-sm border-collapse">
-          <thead className="sticky top-0 z-10">
+        <table className={porProduto ? "block w-full text-sm p-3" : "w-full text-sm border-collapse"}>
+          <thead className={porProduto ? "hidden" : "sticky top-0 z-10"}>
             <tr className="bg-muted">
               <th className="px-2 py-2 text-left text-[11px] font-semibold text-muted-foreground border-b border-border whitespace-nowrap sticky left-0 bg-muted z-20">
                 Produto
@@ -222,7 +244,7 @@ const TabelaCotacao = ({
               <th className="px-2 py-2 text-right text-[11px] font-semibold text-muted-foreground border-b border-border">Total</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className={porProduto ? "grid gap-3 lg:grid-cols-2 xl:grid-cols-3" : undefined}>
             {filteredItems.length === 0 ? (
               <tr><td colSpan={fornecedores.length + 6} className="text-center py-10 text-muted-foreground">
                 {filterAnomalies ? "Nenhum item com anomalia de preço detectada." : cotacaoProdutosCount === 0 ? (
@@ -241,17 +263,26 @@ const TabelaCotacao = ({
               const embalagem = cp.tipo_embalagem || cp.produto?.embalagem || "un";
               const totalLine = info.minVal !== null ? info.minVal * (cp.quantidade || 1) * fator : null;
               const qtyValue = qtyDrafts[cp.id] ?? String(cp.quantidade || 1);
+              // Presentation order only. Classification and totals still come from analyzePrices.
+              const orderedSuppliers = porProduto ? [...fornecedores].sort((a, b) => {
+                const value = (id: string) => {
+                  const raw = localPrices[cp.id]?.[id]?.replace(",", ".").replace(/[^0-9.]/g, "");
+                  const num = raw ? parseFloat(raw) : NaN;
+                  return num > 0 ? num : Infinity;
+                };
+                return value(a.id) - value(b.id);
+              }) : fornecedores;
 
               return (
                 <tr
                   key={cp.id}
-                  className="hover:bg-muted/30 transition-colors group"
+                  className={porProduto ? "grid grid-cols-3 gap-x-2 rounded-xl border bg-card p-3 self-start min-w-0 group" : "hover:bg-muted/30 transition-colors group"}
                   style={isReviewMode ? { animation: `fadeInUp 0.3s ease-out ${rowIndex * 0.04}s both` } : undefined}
                 >
-                  <td className="px-2 py-1.5 border-b border-border/50 font-medium text-foreground sticky left-0 bg-card z-10">
-                    <div className="flex items-center gap-1 min-w-[175px] sm:min-w-[200px]">
+                  <td className={porProduto ? "col-span-3 block pb-2 font-semibold text-foreground" : "px-2 py-1.5 border-b border-border/50 font-medium text-foreground sticky left-0 bg-card z-10"}>
+                    <div className={porProduto ? "flex items-start gap-1 min-w-0" : "flex items-center gap-1 min-w-[175px] sm:min-w-[200px]"}>
                       <button
-                        className="h-auto min-h-[32px] text-xs font-medium text-left flex-1 px-2 rounded hover:bg-muted/50 active:bg-muted/70 transition-colors cursor-default select-none whitespace-normal break-words leading-tight py-1"
+                        className={`${porProduto ? "text-sm font-semibold min-w-0" : "text-xs font-medium px-2"} h-auto min-h-[32px] text-left flex-1 rounded hover:bg-muted/50 active:bg-muted/70 transition-colors cursor-default select-none whitespace-normal break-words leading-tight py-1`}
                         onTouchStart={() => handleLongPressStart(cp.id, getCotacaoNome(cp))}
                         onTouchEnd={handleLongPressEnd}
                         onTouchCancel={handleLongPressEnd}
@@ -282,22 +313,27 @@ const TabelaCotacao = ({
                         })()}
                       </button>
                       <button
-                        className="hidden md:flex opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center h-6 w-6 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive flex-shrink-0"
+                        className={`${porProduto ? "flex" : "hidden md:flex opacity-0 group-hover:opacity-100"} transition-opacity items-center justify-center h-6 w-6 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive flex-shrink-0`}
                         onClick={() => handleDeleteClick(cp.id, getCotacaoNome(cp))}
                         title="Excluir item"
+                        aria-label={`Excluir ${getCotacaoNome(cp)}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </td>
-                  <td className="px-1 py-1.5 border-b border-border/50 text-center">
+                  <td className={porProduto ? "block pb-3 text-center" : "px-1 py-1.5 border-b border-border/50 text-center"}>
+                    {porProduto && <span className="block text-[10px] text-muted-foreground mb-1">Embalagem</span>}
                     <Input
                       className="h-8 text-[11px] text-center border-transparent hover:border-input focus:border-input bg-transparent w-14 mx-auto rounded-none shadow-none ring-0 focus-visible:ring-1 text-muted-foreground"
-                      defaultValue={embalagem}
+                      aria-label={`Embalagem de ${getCotacaoNome(cp)}`}
+                      value={embalagemDrafts[cp.id] ?? embalagem}
+                      onChange={(e) => setEmbalagemDrafts((prev) => ({ ...prev, [cp.id]: e.target.value }))}
                       onBlur={(e) => onFieldBlur(cp.id, "embalagem", e.target.value, embalagem)}
                     />
                   </td>
-                  <td className="px-1 py-1.5 border-b border-border/50 text-center">
+                  <td className={porProduto ? "block pb-3 text-center" : "px-1 py-1.5 border-b border-border/50 text-center"}>
+                    {porProduto && <span className="block text-[10px] text-muted-foreground mb-1">Fator</span>}
                     <Input
                       className="h-8 text-[11px] text-center border-transparent hover:border-input focus:border-input bg-transparent w-12 mx-auto rounded-none shadow-none ring-0 focus-visible:ring-1 text-muted-foreground font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                       type="number"
@@ -315,19 +351,17 @@ const TabelaCotacao = ({
                       onBlur={(e) => {
                         const val = Math.max(1, parseInt(e.target.value) || fator || 1);
                         onFieldBlur(cp.id, "fator", String(val), String(fator));
-                        setFatorDrafts((s) => {
-                          const n = { ...s };
-                          delete n[cp.id];
-                          return n;
-                        });
+                        setFatorDrafts((s) => ({ ...s, [cp.id]: String(val) }));
                       }}
                     />
                   </td>
-                  <td className="px-1 py-1.5 border-b border-border/50 text-center">
+                  <td className={porProduto ? "block pb-3 text-center" : "px-1 py-1.5 border-b border-border/50 text-center"}>
+                    {porProduto && <span className="block text-[10px] text-muted-foreground mb-1">Quantidade</span>}
                     <Input
                       className={`${isReviewMode ? "h-10 text-sm font-semibold bg-muted/30 border-primary/20 focus:border-primary" : "h-8 text-[11px] border-transparent hover:border-input focus:border-input bg-transparent"} text-center w-16 mx-auto rounded-md shadow-none ring-0 focus-visible:ring-1 text-foreground [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                       type="number"
                       min={1}
+                      aria-label={`Quantidade de ${getCotacaoNome(cp)}`}
                       value={qtyValue}
                       onFocus={(e) => {
                         setQtyDrafts(s => ({ ...s, [cp.id]: "" }));
@@ -337,11 +371,11 @@ const TabelaCotacao = ({
                       onBlur={(e) => {
                         const val = Math.max(1, Number(e.target.value) || cp.quantidade || 1);
                         onFieldBlur(cp.id, "quantidade", String(val), String(cp.quantidade || 1));
-                        setQtyDrafts(s => { const n = { ...s }; delete n[cp.id]; return n; });
+                        setQtyDrafts(s => ({ ...s, [cp.id]: String(val) }));
                       }}
                     />
                   </td>
-                  {fornecedores.map((f) => {
+                  {orderedSuppliers.map((f, supplierIndex) => {
                     const rawVal = localPrices[cp.id]?.[f.id]?.replace(",", ".").replace(/[^0-9.]/g, "");
                     const numVal = rawVal ? parseFloat(rawVal) : null;
                     const isMin = numVal !== null && info.minVal !== null && numVal === info.minVal;
@@ -369,9 +403,16 @@ const TabelaCotacao = ({
                     const histRef = historico?.get(chaveProduto({ ...cp, nome: getCotacaoNome(cp) }));
 
                     return (
-                      <td key={f.id} className="px-0.5 py-1 border-b border-border/50 text-center">
+                      <td key={f.id} hidden={porProduto && supplierIndex >= 3 && !expandedItems[cp.id]} className={porProduto ? `${supplierIndex >= 3 && !expandedItems[cp.id] ? "hidden" : "flex"} col-span-3 items-center justify-between gap-2 px-2 py-2 border-t border-border/50 ${isMin ? "bg-primary/5 rounded-md" : ""}` : "px-0.5 py-1 border-b border-border/50 text-center"}>
+                        {porProduto && <div className="min-w-0 flex-1">
+                          <span className="block text-xs font-medium break-words">{f.nome}</span>
+                          <span className={`block text-[10px] ${isMin ? "text-primary" : "text-muted-foreground"}`}>
+                            {isTieMin ? "Empate no menor preço" : isMin ? "Menor preço" : isSecond ? "Segundo menor preço" : numVal === null ? "Sem preço informado" : numVal === 0 ? "Sem itens" : "Preço informado"}
+                          </span>
+                        </div>}
                         <div className="relative inline-flex items-center">
                           <Input
+                            aria-label={`Preço de ${getCotacaoNome(cp)} — ${f.nome}`}
                             type="text"
                             placeholder="—"
                             value={localPrices[cp.id]?.[f.id] || ""}
@@ -452,10 +493,16 @@ const TabelaCotacao = ({
                       </td>
                     );
                   })}
-                  <td className="px-3 py-2 border-b text-right font-mono text-xs font-bold text-green-700 dark:text-emerald-400">
+                  {porProduto && fornecedores.length > 3 && <td className="col-span-3 block pt-2">
+                    <Button variant="ghost" size="sm" className="w-full text-xs" aria-expanded={!!expandedItems[cp.id]} onClick={() => setExpandedItems((prev) => ({ ...prev, [cp.id]: !prev[cp.id] }))}>
+                      {expandedItems[cp.id] ? "Mostrar três melhores preços" : `Ver todos os fornecedores (${fornecedores.length})`}
+                    </Button>
+                  </td>}
+                  <td className={porProduto ? "hidden" : "px-3 py-2 border-b text-right font-mono text-xs font-bold text-green-700 dark:text-emerald-400"}>
                     {info.minVal !== null ? `R$${formatNumber(info.minVal)}` : "-"}
                   </td>
-                  <td className="px-3 py-2 border-b text-right font-mono text-xs font-bold text-amber-700 dark:text-amber-400">
+                  <td className={porProduto ? "col-span-3 flex items-center justify-between gap-2 border-t pt-3 mt-2 text-sm font-semibold" : "px-3 py-2 border-b text-right font-mono text-xs font-bold text-amber-700 dark:text-amber-400"}>
+                    {porProduto && <span className="text-xs font-normal text-muted-foreground">Total pelo menor preço</span>}
                     {totalLine !== null ? formatBRL(totalLine) : "-"}
                   </td>
                 </tr>
