@@ -84,15 +84,8 @@ export function formatPrazoMensagem(iso: string | null | undefined, nowMs: numbe
   const d = new Date(iso);
   if (isNaN(d.getTime()) || d.getTime() <= nowMs) return "";
   const hora = formatHoraLocal(iso).replace(":", "h");
-  const data = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
-  const now = new Date(nowMs);
-  const dayKey = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
-  const amanha = new Date(now); amanha.setDate(now.getDate() + 1);
-  let quando: string;
-  if (dayKey(d) === dayKey(now)) quando = "Hoje";
-  else if (dayKey(d) === dayKey(amanha)) quando = "Amanhã";
-  else quando = "Dia";
-  return `Prazo de resposta: ${quando} (${data}) até às ${hora}`;
+  const data = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+  return `Prazo de resposta: ${data} às ${hora}`;
 }
 
 /** Returns "\n\n<line>" or "" to append after the link. */

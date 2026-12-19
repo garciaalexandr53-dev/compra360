@@ -25,7 +25,7 @@ describe("buildCotacaoMensagem", () => {
   });
   it("inclui o prazo logo abaixo do cliente quando definido", () => {
     const m = buildCotacaoMensagem({ fornecedorNome: "A", lojaNome: "L", link: "x", prazoIso: futuro });
-    expect(m).toMatch(/Cliente: \*L\*\nPrazo de resposta: Dia \(\d{2}\/\d{2}\) até às \d{2}h\d{2}\n\n─/);
+    expect(m).toMatch(/Cliente: \*L\*\nPrazo de resposta: \d{2}\/\d{2}\/\d{4} às \d{2}h\d{2}\n\n─/);
   });
   it("não deixa linha vazia sobrando quando não há loja nem prazo", () => {
     const m = buildCotacaoMensagem({ fornecedorNome: "A", link: "x" });
