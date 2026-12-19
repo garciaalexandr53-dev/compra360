@@ -34,20 +34,38 @@ select t.ok((select economia from cotacao_economias where cotacao_id = i.id and 
   and (select economia is distinct from 47.04 from cotacao_economias where cotacao_id = i.id and vigente), 'o registro antigo mantém R$ 47,04; o novo reflete os dados da nova finalização') from t.ids i where k = 'A';
 select t.ok(count(*) filter (where vigente) = 1, 'na soma dos vigentes a cotação entra uma única vez') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'A');
 
-\echo == 4. Pedido marcado como enviado depois da finalização (versão antiga do app)
+\echo == 4. Pedido marcado como enviado depois da finalização (fora da conclusão)
 insert into t.ids select 'B', t.cotacao(:U1, 'rascunho');
 select t.finalizar(id) from t.ids where k = 'B';
-select t.ok(count(*) = 1 and bool_and(pedidos_enviados = 1 and total_comparado = 59.88), 'na finalização entra só o pedido já enviado') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
-update precos set preco = 500 where cotacao_produto_id in (select id from cotacao_produtos where cotacao_id = (select id from t.ids where k = 'B'));
+select t.ok(count(*) = 1 and bool_and(vigente and pedidos_enviados = 1 and total_comparado = 59.88), 'na finalização entra só o pedido já enviado') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
+create table t.antes_b as select to_jsonb(e) - 'vigente' - 'substituida_em' - 'motivo_substituicao' j from cotacao_economias e where cotacao_id = (select id from t.ids where k = 'B');
 update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = (select id from t.ids where k = 'B') and status = 'rascunho';
-select t.ok(count(*) = 2 and count(*) filter (where vigente) = 1 and count(distinct finalizacao_id) = 1 and count(distinct finalizada_at) = 1,
-  'o pedido tardio gera novo registro vigente do mesmo evento de finalização') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
-select t.ok(pedidos_enviados = 2 and custo_medio = 220.86 and total_comparado = 173.82 and economia = 47.04 and motivo = 'pedido_apos_finalizacao',
-  'o novo registro usa as médias congeladas na finalização, apesar do preço alterado depois') from cotacao_economias where vigente and cotacao_id = (select id from t.ids where k = 'B');
-select t.ok(total_comparado = 59.88 and motivo_substituicao = 'pedido_apos_finalizacao', 'o registro anterior fica preservado, sem sobrescrita')
-  from cotacao_economias where not vigente and cotacao_id = (select id from t.ids where k = 'B');
+select t.ok(count(*) = 1, 'o primeiro envio após a finalização NÃO gera novo registro nem recalcula a economia') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
+select t.ok(count(*) filter (where vigente) = 0, 'a compra fica sem valor congelado vigente (será apresentada como calculada na hora)') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
+select t.ok(bool_and(not vigente and motivo_substituicao = 'envio_fora_da_conclusao' and substituida_em is not null and to_jsonb(e) - 'vigente' - 'substituida_em' - 'motivo_substituicao' = (select j from t.antes_b)),
+  'o registro anterior fica preservado, com os mesmos valores, marcado como envio fora da conclusão') from cotacao_economias e where cotacao_id = (select id from t.ids where k = 'B');
 update pedidos set status = 'enviado', enviado_at = now(), total = 1, itens = '[]' where cotacao_id = (select id from t.ids where k = 'B');
-select t.ok(count(*) = 2, 'reenvio posterior de pedido já enviado não gera registro nem altera valores') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
+insert into pedidos (cotacao_id, fornecedor_id, status, total, created_by, enviado_at, itens) select id, '11111111-0000-4000-8000-000000000003', 'enviado', 5, :U1, now(), '[]' from t.ids where k = 'B';
+select t.ok(count(*) = 1 and count(*) filter (where vigente) = 0, 'reenvios e novos pedidos posteriores continuam sem gerar registro') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
+update cotacoes set status = 'ativa', finalizada_at = null, reaberta_em = now() where id = (select id from t.ids where k = 'B');
+select t.finalizar(id) from t.ids where k = 'B';
+select t.ok(count(*) = 2 and count(*) filter (where vigente and motivo = 'finalizacao' and pedidos_enviados = 3) = 1, 'reabrir e finalizar de novo volta a congelar, em novo registro, com todos os pedidos') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B');
+insert into t.ids select 'B2', t.cotacao(:U1);
+update pedidos set status = 'rascunho', enviado_at = null where cotacao_id = (select id from t.ids where k = 'B2');
+select t.finalizar(id) from t.ids where k = 'B2';
+update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = (select id from t.ids where k = 'B2');
+select t.ok(count(*) = 0, 'finalizada sem pedido enviado e marcada depois: nenhum registro (calculada na hora)') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B2');
+insert into t.ids select 'B3', t.cotacao(:U1, 'rascunho');
+alter table cotacoes disable trigger cotacao_economia_ao_mudar_status;
+select t.finalizar(id) from t.ids where k = 'B3';
+alter table cotacoes enable trigger cotacao_economia_ao_mudar_status;
+update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = (select id from t.ids where k = 'B3') and status = 'rascunho';
+select t.ok(count(*) = 0, 'compra antiga (finalizada antes da migração) com pedido marcado depois: nenhum registro é criado') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B3');
+insert into t.ids select 'B4', t.cotacao(:U1, 'rascunho');
+update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = (select id from t.ids where k = 'B4') and status = 'rascunho';
+select t.ok(count(*) = 0, 'envio com a cotação ainda ativa não gera nada') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B4');
+select t.finalizar(id) from t.ids where k = 'B4';
+select t.ok(count(*) = 1 and bool_and(vigente and pedidos_enviados = 2 and economia = 47.04), 'e a finalização seguinte congela com os dois pedidos') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'B4');
 
 \echo == 5. Conclusão transacional (próximas versões do app)
 insert into t.ids select 'C', t.cotacao(:U1, 'rascunho');
@@ -59,6 +77,23 @@ select t.ok(status = 'finalizada' and finalizada_at is not null and nome = 'Cota
 select t.ok(r like '%"finalizada": false%', 'chamada repetida não refaz a conclusão: ' || r)
   from (select t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L)::text', (select id from t.ids where k = 'C')))) x(r);
 select t.ok(count(*) = 1, 'continua um único registro') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'C');
+insert into t.ids select 'C2', t.cotacao(:U1, 'rascunho');
+alter table public.cotacao_economias add constraint falha_simulada check (loja_id is distinct from 'eeeeeeee-0000-4000-8000-00000000000e') not valid;
+update cotacoes set loja_id = 'eeeeeeee-0000-4000-8000-00000000000e' where id = (select id from t.ids where k = 'C2');
+select t.ok(r like '%"finalizada": true%' and r like '%"pedidos_marcados": 1%' and r like '%"economia_registrada": false%', 'conclusão com falha simulada na gravação: conclui, marca o pedido e informa que não há registro: ' || r)
+  from (select t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L, null, true)::text', (select id from t.ids where k = 'C2')))) x(r);
+alter table public.cotacao_economias drop constraint falha_simulada;
+select t.ok(count(*) = 0, 'e a compra fica sem registro congelado') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'C2');
+insert into t.ids select 'C3', t.cotacao(:U1, 'rascunho');
+do $$ declare c uuid := (select id from t.ids where k = 'C3'); begin
+  begin
+    perform set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-4000-8000-000000000001', true);
+    perform public.finalizar_cotacao(c, null, true);
+    raise exception 'queda simulada no meio da operação';
+  exception when others then null; end;
+end $$;
+select t.ok((select status = 'ativa' from cotacoes where id = i.id) and (select count(*) = 1 from pedidos where cotacao_id = i.id and status = 'rascunho') and (select count(*) = 0 from cotacao_economias where cotacao_id = i.id),
+  'conclusão interrompida desfaz tudo: cotação segue ativa, pedido segue rascunho, nenhum registro') from t.ids i where k = 'C3';
 
 \echo == 6. Sem pedido enviado, pontos residuais, sem base, acima e neutro
 insert into t.ids select 'D', t.cotacao(:U1);
@@ -104,7 +139,7 @@ select t.ok(t.como('authenticated', :U1, 'update cotacao_economias set economia 
 select t.ok(t.como('authenticated', :U1, 'delete from cotacao_economias') like 'ERRO 42501%', 'app não consegue apagar registros');
 select t.ok(t.como('service_role', null, 'update cotacao_economias set economia = 1') like 'ERRO 42501%', 'funções do servidor também não alteram registros');
 select t.ok(t.como('authenticated', :U1, format('select (public.calcular_economia_cotacao(%L)).situacao', (select id from t.ids where k = 'X'))) like 'ERRO 42501%', 'cálculo interno não é acessível ao app');
-select t.ok(t.como('authenticated', :U1, format('select public._registrar_economia_cotacao(%L, ''finalizacao'')', (select id from t.ids where k = 'X'))) like 'ERRO 42501%', 'gravação interna não é acessível ao app');
+select t.ok(t.como('authenticated', :U1, format('select public._registrar_economia_cotacao(%L)', (select id from t.ids where k = 'X'))) like 'ERRO 42501%', 'gravação interna não é acessível ao app');
 select t.ok(t.como('anon', null, format('select public.finalizar_cotacao(%L)', (select id from t.ids where k = 'X'))) like 'ERRO 42501%', 'visitante sem login não executa a conclusão');
 insert into t.ids select 'Y', t.cotacao(:U2);
 select t.ok(t.como('authenticated', :U1, format('select public.finalizar_cotacao(%L)', (select id from t.ids where k = 'Y'))) like 'ERRO %Cotação não encontrada%'
@@ -116,7 +151,7 @@ select t.ok(count(*) = 1 and bool_and(user_id = :U2 and vigente and economia = 4
 insert into t.ids select 'W', t.cotacao(:U2, 'rascunho');
 select t.como('authenticated', :U2, format('update cotacoes set status = ''finalizada'', finalizada_at = now() where id = %L', (select id from t.ids where k = 'W')));
 select t.como('authenticated', :U2, format('update pedidos set status = ''enviado'', enviado_at = now() where cotacao_id = %L and status = ''rascunho''', (select id from t.ids where k = 'W')));
-select t.ok(count(*) = 2 and count(*) filter (where vigente and pedidos_enviados = 2 and economia = 47.04) = 1, 'sequência exata da versão publicada (finaliza e depois marca os pedidos), com as permissões do usuário') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'W');
+select t.ok(count(*) = 1 and bool_and(not vigente and motivo_substituicao = 'envio_fora_da_conclusao' and pedidos_enviados = 1 and economia = 35.20), 'sequência exata da versão publicada (finaliza e depois marca os pedidos), com as permissões do usuário: sem valor congelado vigente, registro anterior preservado') from cotacao_economias where cotacao_id = (select id from t.ids where k = 'W');
 do $$ begin
   begin update cotacao_economias set economia = 1 where vigente; perform t.ok(false, 'imutabilidade dos valores'); exception when others then perform t.ok(true, 'nem o administrador do banco altera valores de um registro: ' || sqlerrm); end;
   begin update cotacao_economias set vigente = true, substituida_em = null, motivo_substituicao = null where not vigente; perform t.ok(false, 'registro substituído não volta a vigente'); exception when others then perform t.ok(true, 'registro substituído não pode ser reativado: ' || sqlerrm); end;
@@ -126,9 +161,9 @@ end $$;
 
 \echo == 8. Falha na gravação não bloqueia a finalização
 insert into t.ids select 'F', t.cotacao(:U1);
-alter function public.calcular_economia_cotacao(uuid, jsonb) rename to calcular_economia_cotacao_off;
+alter function public.calcular_economia_cotacao(uuid) rename to calcular_economia_cotacao_off;
 select t.finalizar(id) from t.ids where k = 'F';
-alter function public.calcular_economia_cotacao_off(uuid, jsonb) rename to calcular_economia_cotacao;
+alter function public.calcular_economia_cotacao_off(uuid) rename to calcular_economia_cotacao;
 select t.ok((select status = 'finalizada' from cotacoes where id = i.id) and (select count(*) = 0 from cotacao_economias where cotacao_id = i.id),
   'com falha simulada no cálculo, a compra é finalizada e fica SEM registro congelado') from t.ids i where k = 'F';
 select t.ok(count(*) = 1, 'finalizadas com pedido enviado e sem registro ficam identificáveis (1 caso: a falha simulada)')

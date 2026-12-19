@@ -1,5 +1,7 @@
 -- Etapa B — preservação da economia histórica (somente aditiva).
 -- Não altera nenhuma tabela, coluna, política ou função existente.
+-- Não grava nenhum registro ao ser aplicada: compras já finalizadas ficam sem registro
+-- (sem preenchimento retroativo) e continuam sendo calculadas na hora pelo aplicativo.
 
 -- 1. Registros de economia, um por evento de finalização -------------------------------------
 create table public.cotacao_economias (
@@ -11,7 +13,7 @@ create table public.cotacao_economias (
   finalizada_at timestamptz not null,
   calculada_em timestamptz not null default now(),
   origem text not null default 'finalizacao' check (origem in ('finalizacao', 'reconstruido')),
-  motivo text not null default 'finalizacao' check (motivo in ('finalizacao', 'pedido_apos_finalizacao', 'reconstrucao')),
+  motivo text not null default 'finalizacao' check (motivo in ('finalizacao', 'reconstrucao')),
   metodologia_versao smallint not null default 1,
   situacao text not null check (situacao in ('economia', 'acima', 'neutro', 'sem-base')),
   cobertura text not null check (cobertura in ('completa', 'parcial', 'sem-base')),
@@ -27,14 +29,14 @@ create table public.cotacao_economias (
   medias jsonb not null default '{}'::jsonb,
   vigente boolean not null default true,
   substituida_em timestamptz,
-  motivo_substituicao text check (motivo_substituicao in ('reabertura', 'pedido_apos_finalizacao', 'nova_finalizacao')),
+  motivo_substituicao text check (motivo_substituicao in ('reabertura', 'nova_finalizacao', 'envio_fora_da_conclusao')),
   constraint cotacao_economias_sem_base_sem_valor check (
     (situacao = 'sem-base' and custo_medio is null and total_comparado is null and economia is null and percentual is null and cobertura = 'sem-base')
     or (situacao <> 'sem-base' and custo_medio is not null and total_comparado is not null and economia is not null and percentual is not null and cobertura <> 'sem-base')
   ),
   constraint cotacao_economias_substituicao check ((vigente and substituida_em is null and motivo_substituicao is null) or (not vigente and substituida_em is not null and motivo_substituicao is not null))
 );
-comment on table public.cotacao_economias is 'Economia vs. média cotada congelada em cada finalização de cotação. Somente inclusão; valores financeiros nunca são alterados.';
+comment on table public.cotacao_economias is 'Economia vs. média cotada congelada em cada finalização de cotação. Somente inclusão; valores financeiros nunca são alterados. Cotação finalizada sem registro vigente não tem valor congelado e é calculada na hora.';
 create unique index cotacao_economias_uma_vigente on public.cotacao_economias (cotacao_id) where vigente;
 create index cotacao_economias_cotacao on public.cotacao_economias (cotacao_id, calculada_em desc);
 create index cotacao_economias_dono on public.cotacao_economias (user_id, finalizada_at desc) where vigente;
@@ -87,7 +89,7 @@ language sql immutable set search_path = public as $$
   select floor((v + 2.220446049250313e-16::double precision) * 100 + 0.5) / 100
 $$;
 
-create function public.calcular_economia_cotacao(_cotacao_id uuid, _medias jsonb default null)
+create function public.calcular_economia_cotacao(_cotacao_id uuid)
 returns table (
   situacao text, cobertura text, custo_medio numeric, total_comparado numeric, economia numeric, percentual numeric,
   total_enviado numeric, itens_comparados integer, itens_sem_media integer, pedidos_enviados integer, pedidos_sem_itens integer, medias jsonb
@@ -108,11 +110,6 @@ language sql stable set search_path = public as $$
     select pr.cotacao_produto_id as cp_id, sum(pr.preco::double precision order by pr.id) / count(*) as media
     from precos pr join cps on cps.id = pr.cotacao_produto_id
     where pr.preco > 0 group by pr.cotacao_produto_id having count(*) >= 2
-  ),
-  medias_usadas as (
-    select cp_id, media from medias_atuais where _medias is null
-    union all
-    select e.key::uuid, (e.value #>> '{}')::double precision from jsonb_each(coalesce(_medias, '{}'::jsonb)) e where _medias is not null
   ),
   enviados_todos as (
     select p.*, min(p.id::text) over (partition by p.fornecedor_id) as ordem
@@ -136,7 +133,7 @@ language sql stable set search_path = public as $$
     cross join lateral jsonb_array_elements(case when jsonb_typeof(e.itens) = 'array' then e.itens else '[]'::jsonb end) with ordinality as i(item, ord)
   ),
   comparadas as (
-    select l.*, m.media from linhas l left join medias_usadas m on m.cp_id = l.cp_id
+    select l.*, m.media from linhas l left join medias_atuais m on m.cp_id = l.cp_id
   ),
   soma as (
     select coalesce(sum(media * q * f order by ordem, ord) filter (where media is not null), 0) as custo,
@@ -165,57 +162,46 @@ language sql stable set search_path = public as $$
     case when r.tem_base then round(_economia_centavos((r.eco / r.base) * 100)::numeric, 2) end,
     round(env.total, 2),
     r.n_comp::integer, r.n_sem::integer, env.n::integer, env.sem_itens::integer,
-    coalesce((select jsonb_object_agg(cp_id, media) from medias_usadas), '{}'::jsonb)
+    coalesce((select jsonb_object_agg(cp_id, media) from medias_atuais), '{}'::jsonb)
   from r cross join env
 $$;
 
 -- 4. Gravação do registro, sempre substituindo (nunca sobrescrevendo) o vigente ---------------
-create function public._registrar_economia_cotacao(_cotacao_id uuid, _motivo text) returns uuid
+-- O registro é calculado uma única vez, no instante em que a cotação passa a finalizada,
+-- com os pedidos que já estão enviados nessa mesma transação. Nada o recalcula depois.
+create function public._registrar_economia_cotacao(_cotacao_id uuid) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare
-  c record; atual record; r record; novo uuid;
-  fin uuid := gen_random_uuid(); med jsonb := null; fin_em timestamptz;
+declare c record; r record; novo uuid;
 begin
   select id, status, created_by, loja_id, finalizada_at into c
     from cotacoes where id = _cotacao_id for no key update;
   if not found or c.status <> 'finalizada' then return null; end if;
 
-  select * into atual from cotacao_economias where cotacao_id = _cotacao_id and vigente for update;
-  fin_em := coalesce(c.finalizada_at, now());
-  if _motivo = 'pedido_apos_finalizacao' and atual.id is not null then
-    -- Mesma conclusão: mantém o evento, a data e as médias congeladas na finalização.
-    fin := atual.finalizacao_id; med := atual.medias; fin_em := atual.finalizada_at;
-  end if;
-
-  select * into r from calcular_economia_cotacao(_cotacao_id, med);
+  select * into r from calcular_economia_cotacao(_cotacao_id);
   if coalesce(r.pedidos_enviados, 0) = 0 then return null; end if;
 
-  if atual.id is not null then
-    update cotacao_economias
-       set vigente = false, substituida_em = now(),
-           motivo_substituicao = case when _motivo = 'pedido_apos_finalizacao' then 'pedido_apos_finalizacao' else 'nova_finalizacao' end
-     where id = atual.id;
-  end if;
+  update cotacao_economias set vigente = false, substituida_em = now(), motivo_substituicao = 'nova_finalizacao'
+   where cotacao_id = _cotacao_id and vigente;
 
-  insert into cotacao_economias (cotacao_id, finalizacao_id, user_id, loja_id, finalizada_at, origem, motivo, metodologia_versao,
+  insert into cotacao_economias (cotacao_id, user_id, loja_id, finalizada_at, origem, motivo, metodologia_versao,
     situacao, cobertura, custo_medio, total_comparado, economia, percentual, total_enviado,
     itens_comparados, itens_sem_media, pedidos_enviados, pedidos_sem_itens, medias)
-  values (_cotacao_id, fin, c.created_by, c.loja_id, fin_em, 'finalizacao', _motivo, 1,
+  values (_cotacao_id, c.created_by, c.loja_id, coalesce(c.finalizada_at, now()), 'finalizacao', 'finalizacao', 1,
     r.situacao, r.cobertura, r.custo_medio, r.total_comparado, r.economia, r.percentual, r.total_enviado,
     r.itens_comparados, r.itens_sem_media, r.pedidos_enviados, r.pedidos_sem_itens, r.medias)
   returning id into novo;
   return novo;
 end $$;
 
--- 5. Disparos: finalização, reabertura e pedido enviado após a finalização --------------------
+-- 5. Disparos: finalização, reabertura e envio fora da conclusão ------------------------------
 -- Uma falha no registro nunca impede a operação do usuário: a cotação fica sem registro
--- e o aplicativo a apresenta como calculada na hora, nunca como valor congelado.
+-- vigente e o aplicativo a apresenta como calculada na hora, nunca como valor congelado.
 create function public._cotacao_economia_ao_mudar_status() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   begin
     if new.status = 'finalizada' then
-      perform _registrar_economia_cotacao(new.id, 'finalizacao');
+      perform _registrar_economia_cotacao(new.id);
     elsif old.status = 'finalizada' then
       update cotacao_economias set vigente = false, substituida_em = now(), motivo_substituicao = 'reabertura'
        where cotacao_id = new.id and vigente;
@@ -229,17 +215,31 @@ create trigger cotacao_economia_ao_mudar_status after update on public.cotacoes
   for each row when (old.status is distinct from new.status)
   execute function public._cotacao_economia_ao_mudar_status();
 
+-- Primeiro envio de um pedido (rascunho -> enviado, ou pedido já criado como enviado).
+-- Dentro da conclusão transacional (finalizar_cotacao) os pedidos são marcados ANTES de a
+-- cotação ser finalizada, na mesma transação: aqui a cotação ainda está ativa e nada acontece;
+-- o registro nasce, logo depois, já com esses pedidos.
+-- Se a cotação JÁ está finalizada, o envio não faz parte da conclusão original (versão antiga
+-- do aplicativo, que finaliza e só depois marca os pedidos, ou correção posterior). Ser o
+-- primeiro envio não comprova o vínculo, então o valor NÃO é recalculado: o registro vigente é
+-- preservado como histórico, deixa de ser vigente (envio_fora_da_conclusao) e a compra passa
+-- a ser apresentada como calculada na hora. Compra sem registro (as antigas) não recebe nada.
+-- O bloqueio da cotação serializa este disparo com uma finalização simultânea.
 create function public._cotacao_economia_ao_enviar_pedido() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare st cotacao_status;
 begin
   begin
-    perform _registrar_economia_cotacao(new.cotacao_id, 'pedido_apos_finalizacao');
+    select status into st from cotacoes where id = new.cotacao_id for no key update;
+    if st = 'finalizada' then
+      update cotacao_economias set vigente = false, substituida_em = now(), motivo_substituicao = 'envio_fora_da_conclusao'
+       where cotacao_id = new.cotacao_id and vigente;
+    end if;
   exception when others then
     raise warning 'cotacao_economias: registro não atualizado para a cotação % (%)', new.cotacao_id, sqlerrm;
   end;
   return null;
 end $$;
--- Só o primeiro envio (rascunho -> enviado, ou pedido já criado como enviado) integra a conclusão.
 -- Reenvio de pedido que já estava enviado não dispara nada: o valor congelado permanece.
 create trigger cotacao_economia_ao_enviar_pedido after update on public.pedidos
   for each row when (old.status = 'rascunho' and new.status <> 'rascunho')
@@ -249,8 +249,10 @@ create trigger cotacao_economia_ao_criar_pedido_enviado after insert on public.p
   execute function public._cotacao_economia_ao_enviar_pedido();
 
 -- 6. Conclusão transacional para as próximas versões do aplicativo ---------------------------
--- Marca os pedidos pendentes e finaliza a cotação na mesma operação. Roda com as permissões
--- de quem chama: as regras de acesso existentes continuam valendo.
+-- Marca os pedidos pendentes e, em seguida, finaliza a cotação, tudo na mesma transação:
+-- ou as duas coisas acontecem, ou nenhuma. É a única forma de um pedido em rascunho entrar
+-- no valor congelado. Roda com as permissões de quem chama: as regras de acesso existentes
+-- continuam valendo.
 create function public.finalizar_cotacao(_cotacao_id uuid, _nome text default null, _marcar_pedidos_enviados boolean default false)
 returns jsonb language plpgsql security invoker set search_path = public as $$
 declare c record; agora timestamptz := now(); marcados integer := 0;
@@ -279,8 +281,8 @@ revoke all on function public._cotacao_economias_imutavel() from public, anon, a
 revoke all on function public._economia_chave(text) from public, anon, authenticated, service_role;
 revoke all on function public._economia_num(jsonb) from public, anon, authenticated, service_role;
 revoke all on function public._economia_centavos(double precision) from public, anon, authenticated, service_role;
-revoke all on function public.calcular_economia_cotacao(uuid, jsonb) from public, anon, authenticated, service_role;
-revoke all on function public._registrar_economia_cotacao(uuid, text) from public, anon, authenticated, service_role;
+revoke all on function public.calcular_economia_cotacao(uuid) from public, anon, authenticated, service_role;
+revoke all on function public._registrar_economia_cotacao(uuid) from public, anon, authenticated, service_role;
 revoke all on function public._cotacao_economia_ao_mudar_status() from public, anon, authenticated, service_role;
 revoke all on function public._cotacao_economia_ao_enviar_pedido() from public, anon, authenticated, service_role;
 revoke all on function public.finalizar_cotacao(uuid, text, boolean) from public, anon;

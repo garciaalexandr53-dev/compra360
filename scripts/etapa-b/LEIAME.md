@@ -3,7 +3,7 @@
 Nada aqui é aplicado automaticamente. `migracao.sql` só vai para produção com autorização do dono, pela ferramenta de migração.
 
 - `base.sql`: réplica local das tabelas, políticas e papéis usados pela Etapa B.
-- `migracao.sql` / `reversao.sql`: script aprovado para análise e sua reversão (fase 1 desliga, fase 2 remove).
+- `migracao.sql` / `reversao.sql`: script aprovado para análise e sua reversão (`reversao.sql` pausa sem apagar nada, `reativacao.sql` religa, `remocao.sql` é a remoção definitiva e destrutiva, fora da reversão).
 - `testes_base.sql` + `testes.sql`: finalização, congelamento, reabertura, pedido tardio, conclusão transacional, segurança e falha.
 - `concorrencia.sh`: finalizações e envios simultâneos.
 - `fuzz.py` + `exportar.sql` + `paridade.ts`: paridade entre `calcular_economia_cotacao` (banco) e `calcularEconomiaEnviada` (app).
