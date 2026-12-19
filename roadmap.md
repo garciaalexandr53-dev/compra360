@@ -119,5 +119,9 @@
 ## Visual do Estado 4 do Painel
 - [x] Unificar acompanhamento e ações, compactar fornecedores e apresentar prazo completo sem alterar regras.
 - [x] Validar celular/desktop, estados de resposta, edição e confirmação de fechamento com dados simulados.
-  - Diagnóstico entregue: readição não apareceu imediatamente após remoção simulada no fluxo anterior; nenhuma correção funcional autorizada ou realizada.
 - [x] Conferir testes e compilação, sem gravações, mensagens ou publicação.
+
+## Remoção e readição de fornecedores no Painel
+- [x] Remoção usa o id da mutação, mostra o nome correto e atualiza lista, contadores e percentual na hora.
+- [x] Respostas de fornecedores removidos não contam como ativas; preços preservados para a readição.
+- [x] Validar os nove cenários no celular e desktop com dados simulados, testes e compilação, sem publicar.

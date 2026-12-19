@@ -29,6 +29,7 @@ import DashboardHistorico from "@/components/dashboard/DashboardHistorico";
 import SendQueueModal from "@/components/dashboard/SendQueueModal";
 import { useFilaEnvio } from "@/hooks/useFilaEnvio";
 import { faltamReceberLink } from "@/lib/filaEnvio";
+import { contarRespostasAtivas } from "@/lib/respostasAtivas";
 import ConclusaoScreen from "@/components/dashboard/ConclusaoScreen";
 import ItensCarregadosBanner from "@/components/dashboard/ItensCarregadosBanner";
 import { filtrarItensSemPreco, buildCarryInserts, registrarCarry } from "@/lib/itensSemPreco";
@@ -175,32 +176,46 @@ const DashboardPage = () => {
         .eq("fornecedor_id", fornecedorId);
       if (error) throw error;
     },
-    onSuccess: () => {
-      toast.success(`${removeSupplier?.nome} removido da cotação`);
-      if (removeSupplier) setRemovedIds(prev => new Set(prev).add(removeSupplier.id));
-      setRemoveSupplier(null);
+    // Usa o id recebido pela mutação: o diálogo de confirmação fecha antes da resposta
+    onSuccess: (_, fornecedorId) => {
+      const f = allFornecedores.find(f => f.id === fornecedorId);
+      toast.success(`${f?.nome || "Fornecedor"} removido da cotação`);
+      setRemovedIds(prev => new Set(prev).add(fornecedorId));
+      setSelectedSuppliers(prev => ({ ...prev, [fornecedorId]: false }));
+      setRemoveSupplier(prev => (prev?.id === fornecedorId ? null : prev));
+      queryClient.invalidateQueries({ queryKey: ["cotacao-fornecedores"] });
       queryClient.invalidateQueries({ queryKey: ["dash-respondidos"] });
       queryClient.invalidateQueries({ queryKey: ["dash-precos-count"] });
       queryClient.invalidateQueries({ queryKey: ["precos"] });
+    },
+    onError: () => {
+      toast.error("Não foi possível remover o fornecedor. Tente novamente.");
+      queryClient.invalidateQueries({ queryKey: ["cotacao-fornecedores"] });
     },
   });
 
   const reAddSupplierMutation = useMutation({
     mutationFn: async (fornecedorId: string) => {
       if (!cotacaoAtiva?.id) return;
-      await supabase.from("cotacao_fornecedores").insert({
+      const { error } = await supabase.from("cotacao_fornecedores").insert({
         cotacao_id: cotacaoAtiva.id,
         fornecedor_id: fornecedorId,
       });
+      if (error) throw error;
     },
     onSuccess: (_, fornecedorId) => {
       const f = allFornecedores.find(f => f.id === fornecedorId);
       toast.success(`${f?.nome || "Fornecedor"} re-adicionado à cotação`);
       setRemovedIds(prev => { const next = new Set(prev); next.delete(fornecedorId); return next; });
+      setSelectedSuppliers(prev => ({ ...prev, [fornecedorId]: true }));
       queryClient.invalidateQueries({ queryKey: ["cotacao-fornecedores"] });
       queryClient.invalidateQueries({ queryKey: ["dash-respondidos"] });
       queryClient.invalidateQueries({ queryKey: ["dash-precos-count"] });
       queryClient.invalidateQueries({ queryKey: ["precos"] });
+    },
+    onError: () => {
+      toast.error("Não foi possível re-adicionar o fornecedor. Tente novamente.");
+      queryClient.invalidateQueries({ queryKey: ["cotacao-fornecedores"] });
     },
   });
 
@@ -338,7 +353,11 @@ const DashboardPage = () => {
       return new Set((data || []).map(p => p.fornecedor_id));
     },
   });
-  const respostaCount = respondidosSet.size;
+  // Só conta resposta de quem continua na cotação; preços de removidos ficam guardados
+  const respostaCount = useMemo(
+    () => contarRespostasAtivas(selectedFornecedores.map(f => f.id), respondidosSet),
+    [selectedFornecedores, respondidosSet]
+  );
 
   // Fila de envio do link, separada por cotação: mostra quem ainda não recebeu
   const { fila: filaEnvio, marcar: marcarEnvio } = useFilaEnvio(cotacaoAtiva?.id);
