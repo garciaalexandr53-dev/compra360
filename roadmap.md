@@ -105,3 +105,8 @@
 - [x] Refinar lista, contagem, prazo e ações fixas; busca local preservando seleção total.
 - [x] Validar busca e seleção com listas extensas no celular e desktop, sem gravações nem mensagens.
 - [x] Conferir testes e compilação, sem publicar.
+
+## Refinamentos pontuais do modal
+- [x] Compactar dados em três linhas e manter prazo acessível acima do rodapé.
+- [x] Validar lista extensa, prazo recolhido/expandido e área de rolagem em telas pequenas e desktop.
+- [x] Conferir testes e compilação, sem gravações, mensagens ou publicação.

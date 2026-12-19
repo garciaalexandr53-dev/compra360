@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Clock, Search } from "lucide-react";
+import { ChevronDown, Clock, Search } from "lucide-react";
 import { formatBRL } from "@/lib/format";
 import type { Tables } from "@/integrations/supabase/types";
 import { formatNomeEmpresa, formatNomePessoa } from "@/lib/masks";
@@ -53,6 +53,7 @@ const ModalFornecedores = ({
   const [semPrazo, setSemPrazo] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
   const [busca, setBusca] = useState("");
+  const [prazoExpandido, setPrazoExpandido] = useState(false);
 
   useEffect(() => { if (!open) setBusca(""); }, [open]);
 
@@ -60,6 +61,7 @@ const ModalFornecedores = ({
     if (open) {
       setPrazoLocal(isoToDatetimeLocal(prazoIso));
       setSemPrazo(false);
+      setPrazoExpandido(false);
     }
   }, [open, prazoIso]);
 
@@ -111,30 +113,39 @@ const ModalFornecedores = ({
           </div>
           {termo && <p className="text-xs text-muted-foreground">{fornecedoresVisiveis.length} de {fornecedores.length} fornecedores exibidos. Selecionar todos e limpar seleção afetam a lista completa, mesmo os ocultos pela busca.</p>}
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6" data-testid="conteudo-selecao-fornecedores">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6" data-testid="conteudo-selecao-fornecedores">
           <div className="divide-y divide-border border-t border-border">
             {fornecedoresVisiveis.map(f => (
-              <div key={f.id} className={`flex items-start gap-3 py-3 rounded-sm transition-colors ${selectedSuppliers[f.id] === true ? "bg-primary/5" : "hover:bg-muted/50"}`}>
+              <div key={f.id} className={`flex items-start gap-3 py-2 rounded-sm transition-colors ${selectedSuppliers[f.id] === true ? "bg-primary/5" : "hover:bg-muted/50"}`}>
                 <Checkbox id={`selecionar-fornecedor-${f.id}`} className="mt-1 ml-1 shrink-0" checked={selectedSuppliers[f.id] === true} onCheckedChange={() => onToggle(f.id)} />
-                <label htmlFor={`selecionar-fornecedor-${f.id}`} className="flex-1 min-w-0 cursor-pointer pr-1 space-y-1">
+                <label htmlFor={`selecionar-fornecedor-${f.id}`} className="flex-1 min-w-0 cursor-pointer pr-1 space-y-0.5">
                   <span className="block text-sm font-semibold break-words">{formatNomeEmpresa(f.nome)}</span>
                   <span className="block text-xs text-muted-foreground break-words">
-                    {f.representante && <span className="block">{formatNomePessoa(f.representante)}</span>}
-                    {f.telefone && <span className="block">{f.telefone}</span>}
-                    {f.pedido_minimo && f.pedido_minimo > 0 ? <span className="block">Pedido mínimo {formatBRL(f.pedido_minimo)}</span> : null}
+                    {f.representante && formatNomePessoa(f.representante)}
+                    {f.representante && f.telefone && " · "}
+                    {f.telefone}
                   </span>
+                  {f.pedido_minimo && f.pedido_minimo > 0 ? <span className="block text-xs text-muted-foreground break-words">Pedido mínimo {formatBRL(f.pedido_minimo)}</span> : null}
                 </label>
               </div>
             ))}
             {fornecedoresVisiveis.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{termo ? "Nenhum fornecedor encontrado." : "Nenhum fornecedor disponível."}</p>}
           </div>
-
+        </div>
         {enablePrazo && (
-          <div className="mt-3 py-4 border-t border-border space-y-3">
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-primary" />
-              <span className="text-sm font-semibold">Prazo para resposta</span>
-            </div>
+          <div className="shrink-0 border-t border-border bg-background px-4 py-2 sm:px-6">
+            <button type="button" className="flex w-full items-center gap-2 py-1 text-left" aria-expanded={prazoExpandido} aria-controls="controles-prazo-fornecedores" onClick={() => setPrazoExpandido(prev => !prev)}>
+              <Clock className="h-4 w-4 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">Prazo para resposta</span>
+                <span className="block text-xs text-muted-foreground break-words">
+                  {semPrazo || !prazoLocal ? "Sem prazo definido" : new Date(prazoLocal).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", " às")}
+                </span>
+              </span>
+              <span className="text-xs font-medium text-primary">{prazoExpandido ? "Recolher" : "Alterar"}</span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-primary transition-transform ${prazoExpandido ? "rotate-180" : ""}`} />
+            </button>
+            <div id="controles-prazo-fornecedores" hidden={!prazoExpandido} className="max-h-[25dvh] overflow-y-auto overscroll-contain space-y-3 pt-2 pb-1">
             <div className="grid grid-cols-4 gap-2">
               {[4, 8, 24, 48].map((h) => (
                 <Button
@@ -166,10 +177,9 @@ const ModalFornecedores = ({
               />
               Sem prazo definido
             </label>
+            </div>
           </div>
         )}
-
-        </div>
         <DialogFooter className="shrink-0 flex-row gap-2 border-t border-border bg-background px-4 py-3 sm:px-6 sm:space-x-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button onClick={handleSave} disabled={saving || selectedCount === 0} className="flex-1 sm:flex-none">

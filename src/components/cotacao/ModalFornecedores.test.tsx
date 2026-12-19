@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fireEvent, render, screen, cleanup } from "@testing-library/react";
+import { fireEvent, render, screen, cleanup, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ModalFornecedores from "./ModalFornecedores";
 
@@ -63,5 +63,28 @@ describe("busca local no modal de fornecedores", () => {
     expect(screen.getByRole("checkbox", { name: /ARILU/ })).toBeChecked();
     fireEvent.click(screen.getByText("ARILU", { exact: true }));
     expect(screen.getByRole("checkbox", { name: /ARILU/ })).not.toBeChecked();
+  });
+  it("preserva prazo manual e seleção ao recolher e filtrar", async () => {
+    const onPrazoChange = vi.fn();
+    const onSave = vi.fn();
+    render(<Harness onPrazoChange={onPrazoChange} onSave={onSave} />);
+    fireEvent.click(screen.getByRole("button", { name: /Prazo para resposta.*Alterar/ }));
+    fireEvent.change(screen.getByLabelText("Data e hora limite para resposta"), { target: { value: "2026-12-21T09:30" } });
+    fireEvent.click(screen.getByRole("button", { name: /Prazo para resposta.*Recolher/ }));
+    buscar("Maria");
+    fireEvent.click(screen.getByRole("button", { name: /Prazo para resposta.*Alterar/ }));
+    expect(screen.getByLabelText("Data e hora limite para resposta")).toHaveValue("2026-12-21T09:30");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar seleção (1)" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onPrazoChange).toHaveBeenCalledWith(new Date("2026-12-21T09:30").toISOString());
+  });
+  it("preserva sem prazo definido ao recolher e salvar", async () => {
+    const onPrazoChange = vi.fn();
+    render(<Harness onPrazoChange={onPrazoChange} />);
+    fireEvent.click(screen.getByRole("button", { name: /Prazo para resposta.*Alterar/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Sem prazo definido" }));
+    fireEvent.click(screen.getByRole("button", { name: /Prazo para resposta.*Recolher/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar seleção (1)" }));
+    await waitFor(() => expect(onPrazoChange).toHaveBeenCalledWith(null));
   });
 });
