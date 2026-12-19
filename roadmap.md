@@ -1,5 +1,10 @@
 # Roadmap
 
+## Progresso do ciclo de compras
+- [x] Conferir o significado das quatro etapas sem alterar as condições do Painel.
+- [x] Exibir rótulos em telas pequenas e diferenciar etapas concluídas, atual e pendentes.
+- [x] Validar os quatro passos nos temas claro/escuro em 320, 411 e 1280 pixels e conferir compilação.
+
 ## Prazo e alerta da Nova cotação
 - [x] Compartilhar os controles de prazo com fornecedores e confirmar vencidos sem mudar datas.
 - [x] Refinar alerta de lista nova mantendo contagem, isolamento e proteções.
