@@ -101,7 +101,7 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     expect(cabecalho()).toContain("R$ 12,00");
     expect(cabecalho()).toContain("Economia estimada");
     // 12 sobre 132 pela média = 9,09%; o Sal, com um só preço, fica fora dos dois lados.
-    expect(cabecalho()).toContain("9,09% abaixo da média");
+    expect(cabecalho()).toContain("9,09% de economia");
     expect(screen.getAllByText(/1 item sem base de comparação/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade de Arroz" }));
     // 3 cx: média 198 contra 180 comprados; a base antiga (132) daria resultado negativo.

@@ -118,7 +118,7 @@ export function apresentarEconomia(e: EconomiaVsMedia) {
     valor: e.situacao === "sem-base" ? "Sem base de comparação"
       : e.situacao === "acima" ? `+ ${formatBRL(Math.abs(e.economia))}` : formatBRL(e.economia),
     percentual: e.situacao === "sem-base" || pct === null ? null
-      : e.situacao === "acima" ? `${pct} acima da média` : e.situacao === "economia" ? `${pct} abaixo da média` : "Igual à média",
+      : e.situacao === "acima" ? `${pct} acima da média` : e.situacao === "economia" ? `${pct} de economia` : "Igual à média",
     cobertura: e.itensSemMedia === 0 ? null
       : e.situacao === "sem-base" ? "Nenhum item recebeu dois preços válidos."
       : `${e.itensSemMedia} ${e.itensSemMedia === 1 ? "item sem base de comparação, fora do cálculo" : "itens sem base de comparação, fora do cálculo"}`,

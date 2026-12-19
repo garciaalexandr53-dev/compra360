@@ -90,7 +90,7 @@ describe("economia vs. média por estratégia", () => {
     expect(r).toMatchObject({ totalComparado: 173.82, custoMedio: 220.86, economia: 47.04, percentual: 21.3, situacao: "economia" });
     const ap = apresentarEconomia(r);
     expect(ap.valor.replace(/\u00a0/g, " ")).toBe("R$ 47,04");
-    expect(ap.percentual).toBe("21,30% abaixo da média");
+    expect(ap.percentual).toBe("21,30% de economia");
     expect(ap.classe).toContain("--success");
     expect(ap.cobertura).toBeNull();
   });

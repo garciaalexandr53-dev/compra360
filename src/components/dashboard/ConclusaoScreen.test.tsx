@@ -44,7 +44,7 @@ describe("ConclusaoScreen", () => {
     expect(screen.getByText("Economia vs. média cotada")).toBeVisible();
     expect(screen.getAllByText("R$ 173,82")).toHaveLength(2);
     expect(screen.getByText("R$ 47,04")).toBeVisible();
-    expect(screen.getByText("21,30% abaixo da média")).toBeVisible();
+    expect(screen.getByText("21,30% de economia")).toBeVisible();
     expect(screen.getByText("2 produtos · 1 pedido enviado")).toBeVisible();
     expect(screen.queryByText("🎉")).not.toBeInTheDocument();
     expect(confetti).toHaveBeenCalledTimes(1);
