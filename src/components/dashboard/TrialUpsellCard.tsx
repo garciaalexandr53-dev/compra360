@@ -106,7 +106,7 @@ export default function TrialUpsellCard({ totalProdutos, economiaTotal }: Props)
             )}
             {economiaTotal > 0 && (
               <p className="text-xs text-muted-foreground">
-                💰 Economia estimada:{" "}
+                💰 Economia vs. média cotada:{" "}
                 <span className="font-bold text-green-600 dark:text-green-400">
                   {formatBRL(economiaTotal)}
                 </span>

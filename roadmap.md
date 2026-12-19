@@ -174,3 +174,8 @@
 - [x] Compactar resumo, valores, fornecedores e ações fixas sem alterar envios ou conclusão.
 - [x] Validar um e múltiplos fornecedores no celular e computador, sem mensagens reais.
 - [x] Executar suíte completa e conferir compilação, sem publicar.
+
+## Economia acumulada
+- [x] Etapa A: card nos Insights e cartão de teste com a conta compartilhada, sem banco.
+- [ ] Etapa B: congelar a economia na finalização (depende de autorização para alterar o banco).
+- [ ] Total histórico que soma pedidos em rascunho (aguarda autorização).

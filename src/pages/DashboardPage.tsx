@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { fetchPrecosByCpIds } from "@/lib/supabaseHelpers";
 import { pedidoFoiEnviado, podeMostrarConclusao, calcularEconomiaEnviada } from "@/lib/conclusaoPedidos";
 import { apresentarEconomia, type EconomiaVsMedia } from "@/lib/economiaVsMedia";
+import { calcularEconomiaAcumulada, carregarEconomiaAcumulada } from "@/lib/economiaAcumulada";
 import { downloadCotacaoPdfById } from "@/lib/cotacaoPdfById";
 import { useLojaAtiva } from "@/hooks/useLojaAtiva";
 import { useNavigate } from "react-router-dom";
@@ -69,37 +70,13 @@ const DashboardPage = () => {
   // ── Economia histórica acumulada (todas as cotações finalizadas) ──
   const { data: economiaHistorica = { totalProdutos: 0, economiaTotal: 0 } } = useQuery({
     queryKey: ["economia-historica", lojaAtiva?.id],
+    enabled: isTrial,
     queryFn: async () => {
-      let q = supabase.from("cotacoes").select("id").eq("status", "finalizada");
-      if (lojaAtiva?.id) q = q.eq("loja_id", lojaAtiva.id);
-      const { data: cots } = await q;
-      if (!cots?.length) return { totalProdutos: 0, economiaTotal: 0 };
-      const cotIds = cots.map((c) => c.id);
-      const { data: cps } = await supabase
-        .from("cotacao_produtos")
-        .select("id, produto_id, quantidade")
-        .in("cotacao_id", cotIds);
-      if (!cps?.length) return { totalProdutos: 0, economiaTotal: 0 };
-      const cpIds = cps.map((c) => c.id);
-      const precos = await fetchPrecosByCpIds<{ cotacao_produto_id: string; preco: number | null }>(cpIds, "cotacao_produto_id, preco", (q) => q.not("preco", "is", null));
-      const precosByCp = new Map<string, number[]>();
-      (precos || []).forEach((p) => {
-        const v = Number(p.preco);
-        if (!v || v <= 0) return;
-        const arr = precosByCp.get(p.cotacao_produto_id) || [];
-        arr.push(v);
-        precosByCp.set(p.cotacao_produto_id, arr);
-      });
-      let economiaTotal = 0;
-      const produtosUnicos = new Set<string>();
-      for (const cp of cps) {
-        if (cp.produto_id) produtosUnicos.add(cp.produto_id);
-        const arr = precosByCp.get(cp.id);
-        if (!arr || arr.length < 2) continue;
-        const qty = Number(cp.quantidade) || 1;
-        economiaTotal += (Math.max(...arr) - Math.min(...arr)) * qty;
-      }
-      return { totalProdutos: produtosUnicos.size, economiaTotal };
+      const dados = await carregarEconomiaAcumulada(lojaAtiva?.id);
+      const resumo = calcularEconomiaAcumulada(dados.cotacoes, dados.pedidos, dados.produtos, dados.precos);
+      const produtosUnicos = new Set(dados.produtos.map((cp: any) => cp.produto_id).filter(Boolean));
+      // Benefício comercial só com economia positiva e base de comparação.
+      return { totalProdutos: produtosUnicos.size, economiaTotal: resumo.situacao === "economia" ? resumo.economia : 0 };
     },
   });
 

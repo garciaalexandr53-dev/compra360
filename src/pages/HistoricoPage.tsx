@@ -42,6 +42,8 @@ import {
   type InsightRow,
 } from "@/lib/historicoInsights";
 import type { Tables } from "@/integrations/supabase/types";
+import EconomiaAcumuladaCard from "@/components/historico/EconomiaAcumuladaCard";
+import { calcularEconomiaAcumulada, carregarPedidosEnviados, dataReferenciaCotacao } from "@/lib/economiaAcumulada";
 import BackToLojaButton from "@/components/shared/BackToLojaButton";
 import { formatNomeLoja } from "@/lib/masks";
 
@@ -428,13 +430,14 @@ const HistoricoPage = () => {
   const { data: cotacoes = [], isLoading } = useQuery({
     queryKey: ["cotacoes-historico-v2"],
     queryFn: async () => {
-      const { data: cots, error } = await supabase
-        .from("cotacoes")
-        .select("id, nome, status, created_at, finalizada_at, loja_id")
-        .neq("status", "ativa")
-        .order("finalizada_at", { ascending: false, nullsFirst: false })
-        .order("created_at", { ascending: false });
-      if (error) throw error;
+      const cots = await fetchAllRows<Pick<Tables<"cotacoes">, "id" | "nome" | "status" | "created_at" | "finalizada_at" | "loja_id">>(
+        "cotacoes",
+        "id, nome, status, created_at, finalizada_at, loja_id",
+        (q) => q.neq("status", "ativa")
+          .order("finalizada_at", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false })
+          .order("id"),
+      );
       if (!cots?.length) return [];
 
       const lojaIds = Array.from(new Set(cots.map((c) => c.loja_id).filter(Boolean))) as string[];
@@ -906,7 +909,7 @@ const HistoricoPage = () => {
     const targetLoja =
       insightsLojaId === null ? lojaAtiva?.id ?? null : insightsLojaId === "all" ? null : insightsLojaId;
     return cotacoes.filter((c) => {
-      const t = new Date(c.created_at).getTime();
+      const t = dataReferenciaCotacao(c);
       if (t < start || t > end) return false;
       if (targetLoja && c.loja_id !== targetLoja) return false;
       return true;
@@ -924,28 +927,27 @@ const HistoricoPage = () => {
 
   // Insights computed values (uses insightsFilteredCotacoes)
   const kpis = useMemo(() => {
-    const priceLookup = new Map<string, number[]>();
-    for (const [cotId, det] of consolidated.perCotacao) {
-      if (!insightsCotIdSet.has(cotId)) continue;
-      for (const r of det.rows) {
-        if (r.precoUnit == null) continue;
-        priceLookup.set(r.cpKey, r.allPrecos.map((p: any) => Number(p.preco)));
-      }
-    }
-    let economia = 0;
-    for (const [cotId, det] of consolidated.perCotacao) {
-      if (!insightsCotIdSet.has(cotId)) continue;
-      for (const r of det.rows) {
-        if (r.precoUnit == null) continue;
-        const all = priceLookup.get(r.cpKey) || [r.precoUnit];
-        if (all.length < 2) continue;
-        const media = all.reduce((a: number, n: number) => a + n, 0) / all.length;
-        const diff = media - r.precoUnit;
-        if (diff > 0) economia += diff * r.qtd * r.fator;
-      }
-    }
-    return computeKPIs(insightsFilteredCotacoes, insightRowsForInsights, economia);
-  }, [insightsFilteredCotacoes, insightRowsForInsights, consolidated, insightsCotIdSet]);
+    return computeKPIs(insightsFilteredCotacoes, insightRowsForInsights);
+  }, [insightsFilteredCotacoes, insightRowsForInsights]);
+
+  // Economia acumulada: pedidos enviados das cotações finalizadas, pela conta compartilhada.
+  const finalizadasIds = useMemo(() => cotacoes.filter((c) => c.status === "finalizada").map((c) => c.id), [cotacoes]);
+  const { data: pedidosEnviadosHist, isLoading: pedidosEnviadosLoading, error: pedidosEnviadosError } = useQuery({
+    queryKey: ["historico-pedidos-enviados", finalizadasIds.join(",")],
+    enabled: activeTab === "insights" && finalizadasIds.length > 0,
+    queryFn: () => carregarPedidosEnviados(finalizadasIds),
+  });
+  const economiaAcumulada = useMemo(() => {
+    if (!batchDetails || (!pedidosEnviadosHist && finalizadasIds.length > 0)) return null;
+    return calcularEconomiaAcumulada(insightsFilteredCotacoes, pedidosEnviadosHist ?? [], batchDetails.cps, batchDetails.precos);
+  }, [batchDetails, pedidosEnviadosHist, finalizadasIds.length, insightsFilteredCotacoes]);
+  const economiaLojaLabel = insightsLojaId === null
+    ? (lojaAtiva?.nome ? formatNomeLoja(lojaAtiva.nome) : "Todas as lojas")
+    : insightsLojaId === "all" ? "Todas as lojas"
+    : formatNomeLoja(lojas.find((l) => l.id === insightsLojaId)?.nome ?? "Loja");
+  const economiaPeriodoLabel = insightsPeriod === "all" ? "Todo o período"
+    : insightsPeriod === "custom" ? periodLabel(insightsPeriod, insightsCustomStart, insightsCustomEnd)
+    : `Últimos ${periodLabel(insightsPeriod)}`;
 
   // Items each supplier quoted with a valid price (> 0) — denominator of the win rate.
   const itensCotadosPorFornecedor = useMemo(() => {
@@ -1762,9 +1764,17 @@ const HistoricoPage = () => {
           ) : (
             <>
 
+              <EconomiaAcumuladaCard
+                resumo={economiaAcumulada}
+                lojaLabel={economiaLojaLabel}
+                periodoLabel={economiaPeriodoLabel}
+                carregando={pedidosEnviadosLoading}
+                erro={!!pedidosEnviadosError}
+              />
+
               {/* KPI cards */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
-                <div className="bg-card border rounded-xl p-3 shadow-sm">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-3">
+                <div className="col-span-2 md:col-span-1 bg-card border rounded-xl p-3 shadow-sm">
                   <div className="flex items-center gap-1 text-[10px] uppercase text-muted-foreground tracking-wide">
                     <DollarSign className="h-3 w-3" /> Total no período
                   </div>
@@ -1773,26 +1783,6 @@ const HistoricoPage = () => {
                   </div>
                   <div className="text-[10px] text-muted-foreground mt-0.5">
                     Ticket médio: {formatBRL(kpis.ticketMedio)}
-                  </div>
-                </div>
-                <div className="bg-card border rounded-xl p-3 shadow-sm">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-muted-foreground tracking-wide">
-                    <Sparkles className="h-3 w-3" /> Economia estimada
-                  </div>
-                  <div className="text-base md:text-lg font-bold text-green-600 dark:text-green-400 mt-1 break-words">
-                    {formatBRL(kpis.economiaEstimada)}
-                  </div>
-                  <div className="mt-0.5">
-                    {kpis.totalGeral > 0 && (
-                      <div className="text-xs font-semibold text-green-600 dark:text-green-400">
-                        {((kpis.economiaEstimada / kpis.totalGeral) * 100)
-                          .toFixed(1)
-                          .replace(".", ",")}% de economia
-                      </div>
-                    )}
-                    <div className="text-[10px] text-muted-foreground">
-                      vs. média dos preços recebidos
-                    </div>
                   </div>
                 </div>
                 <div className="bg-card border rounded-xl p-3 shadow-sm">
