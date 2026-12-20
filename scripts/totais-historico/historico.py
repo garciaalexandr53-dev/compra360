@@ -63,8 +63,9 @@ async def detalhes(s, page):
     env = a.get_by_test_id("pedidos-enviados")
     await expect(env.get_by_text("ADEGA BRASIL")).to_be_visible()
     await expect(env.get_by_text("DISTRIBUIDORA SUL")).to_have_count(0)
+    await expect(a.get_by_text("Menores preços cotados", exact=True)).to_be_visible()
+    await a.get_by_role("button", name=re.compile(r"^Menores preços cotados")).click()
     await expect(a.get_by_text("Total (referência)")).to_be_visible()
-    await expect(a.get_by_text("Menores preços cotados")).to_be_visible()
     await expect(a.get_by_test_id("grupos-referencia")).to_have_count(0)
     await a.screenshot(path=str(SHOTS / f"detalhe_a_{page.viewport_size['width']}.png"))
     await a.get_by_text("Compra A", exact=True).click()
@@ -72,11 +73,12 @@ async def detalhes(s, page):
     await expect(b.get_by_test_id("total-comprado")).to_have_text(re.compile(r"R\$\s146,52"))
     t = T(await b.get_by_test_id("pedidos-enviados").inner_text())
     assert "ADEGA BRASIL" in t and "R$ 46,52" in t and "DISTRIBUIDORA SUL" in t and "R$ 100,00" in t and "693,22" not in t, t
-    assert "Itens não registrados" in t and "59,88" not in t and "113,94" not in t, t
+    assert "itens não registrados" in t.lower() and "59,88" not in t and "113,94" not in t, t
     await b.screenshot(path=str(SHOTS / f"detalhe_b_{page.viewport_size['width']}.png"))
     await b.get_by_text("Compra B antiga", exact=True).click()
     c = card(page, "Compra C rascunho"); await c.get_by_text("Compra C rascunho", exact=True).click()
     await expect(c.get_by_test_id("total-comprado")).to_have_text("Sem pedido enviado")
+    await c.get_by_role("button", name=re.compile(r"^Menores preços cotados")).click()
     ref = c.get_by_test_id("grupos-referencia")
     await expect(ref.get_by_text("Não são compras realizadas")).to_be_visible()
     await expect(ref.get_by_text("ADEGA BRASIL")).to_be_visible()
@@ -86,7 +88,9 @@ async def insights(s, page):
     await abrir(page)
     await page.get_by_role("tab", name=re.compile("Insights")).click()
     await expect(page.get_by_test_id("kpi-total-periodo")).to_have_text(re.compile(r"R\$\s320,34"))
-    await expect(page.get_by_test_id("kpi-ticket-medio")).to_have_text(re.compile(r"Ticket médio: R\$\s160,17 · 2 cotações com pedido enviado"))
+    ticket = page.get_by_test_id("kpi-ticket-medio")
+    await expect(ticket).to_have_text(re.compile(r"R\$\s160,17"))
+    await expect(ticket.locator("xpath=..")).to_contain_text("2 cotações com pedido enviado")
     rk = page.locator("div.bg-card").filter(has=page.get_by_role("heading", name="Ranking de fornecedores"))
     await expect(rk.get_by_text("Por valor dos pedidos enviados")).to_be_visible()
     t = T(await rk.inner_text())
@@ -105,11 +109,15 @@ async def insights_lojas(s, page):
     await page.get_by_role("button", name="Selecionar loja").click()
     await page.get_by_role("button", name="Loja Simulada Norte", exact=True).click()
     await expect(page.get_by_test_id("kpi-total-periodo")).to_have_text(re.compile(r"R\$\s1\.000,00"))
-    await expect(page.get_by_test_id("kpi-ticket-medio")).to_have_text(re.compile(r"R\$\s1\.000,00 · 1 cotação com pedido enviado"))
+    ticket = page.get_by_test_id("kpi-ticket-medio")
+    await expect(ticket).to_have_text(re.compile(r"R\$\s1\.000,00"))
+    await expect(ticket.locator("xpath=..")).to_contain_text("1 cotação com pedido enviado")
     await page.get_by_role("button", name="Selecionar loja").click()
     await page.get_by_role("button", name="Todas as lojas", exact=True).click()
     await expect(page.get_by_test_id("kpi-total-periodo")).to_have_text(re.compile(r"R\$\s1\.320,34"))
-    await expect(page.get_by_test_id("kpi-ticket-medio")).to_have_text(re.compile(r"R\$\s440,11 · 3 cotações com pedido enviado"))
+    ticket = page.get_by_test_id("kpi-ticket-medio")
+    await expect(ticket).to_have_text(re.compile(r"R\$\s440,11"))
+    await expect(ticket.locator("xpath=..")).to_contain_text("3 cotações com pedido enviado")
 
 async def exportacoes(s, page):
     import openpyxl
@@ -130,7 +138,7 @@ async def exportacoes(s, page):
     async with page.expect_download() as d: await b.get_by_role("button", name="PDF").click()
     f = DL / "compra_b.pdf"; await (await d.value).save_as(f)
     txt = T(" ".join(p.extract_text() for p in PdfReader(f).pages))
-    assert "Total dos pedidos enviados: R$ 146,52" in txt and "R$ 46,52" in txt and "693,22" not in txt, txt[:900]
+    assert "TOTAL DOS PEDIDOS ENVIADOS" in txt and "R$ 146,52" in txt and "R$ 46,52" in txt and "693,22" not in txt, txt[:900]
     await b.get_by_text("Compra B antiga", exact=True).click()
     c = card(page, "Compra C rascunho"); await c.get_by_text("Compra C rascunho", exact=True).click()
     await expect(c.get_by_test_id("total-comprado")).to_be_visible()

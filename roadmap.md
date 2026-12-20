@@ -195,3 +195,8 @@
 - [x] Identificar Total em pedidos e proteger a exclusão no menu com confirmação preservada.
 - [x] Identificar preços e embalagem, mantendo datas, fornecedores, expansão e todos os registros.
 - [x] Conferir versão final no navegador (seis cenários em 320/411/1280 px, claro/escuro) e suíte completa (804 aprovados, 6 ignorados), sem dados reais ou publicação.
+
+## Detalhes da cotação e PDF individual
+- [x] Alinhar indicadores e priorizar pedidos, com itens completos e referências recolhidas.
+- [x] Refinar cabeçalho, colunas, totais, paginação e peso do PDF individual (90–96 KB nos três casos simulados).
+- [x] Validar cotações pequenas, grandes e antigas, celular/computador, claro/escuro e PDFs renderizados, sem publicar (8 cenários, 60 produtos e 3 páginas).

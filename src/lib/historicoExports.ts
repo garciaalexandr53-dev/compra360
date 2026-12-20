@@ -5,6 +5,7 @@ import { formatBRL, formatDateTime } from "@/lib/format";
 import { withAssetVersion } from "@/lib/assetVersion";
 
 export interface ExportRow {
+  id?: string;
   nome: string;
   embalagem: string;
   fator: number;
@@ -19,6 +20,7 @@ export interface ExportPedidoForn {
   fornecedor: string;
   itens: ExportRow[];
   total: number;
+  numero?: number;
   /** Grupo teórico pelo menor preço cotado: referência, não é pedido enviado. */
   referencia?: boolean;
   /** Pedido enviado antigo sem lista gravada: o valor é o registrado e os itens são estimados. */
@@ -39,20 +41,94 @@ export interface ExportCotacaoMeta {
 
 const LOGO_URL = withAssetVersion("https://gkokwhkpjfozhtgfcrhz.supabase.co/storage/v1/object/public/logoatualizada//logo-completa.png");
 
-async function loadLogoDataUrl(): Promise<string | null> {
+async function fetchLogoBlob(): Promise<Blob | null> {
   try {
     const res = await fetch(LOGO_URL);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result as string);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
+    return res.ok ? await res.blob() : null;
   } catch {
     return null;
   }
+}
+
+function blobToDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result as string);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function loadLogoDataUrl(): Promise<string | null> {
+  const blob = await fetchLogoBlob();
+  return blob ? blobToDataUrl(blob) : null;
+}
+
+type LogoOtimizado = { dataUrl: string; proporcao: number };
+
+/** Só o PDF individual: corta o espaço transparente e evita incorporar a imagem original de 2 MB. */
+async function gerarLogoOtimizado(): Promise<LogoOtimizado | null> {
+  const blob = await fetchLogoBlob();
+  if (!blob) return null;
+  const originalDataUrl = await blobToDataUrl(blob);
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = objectUrl;
+    await img.decode();
+
+    const source = document.createElement("canvas");
+    source.width = img.naturalWidth;
+    source.height = img.naturalHeight;
+    const sourceCtx = source.getContext("2d", { willReadFrequently: true });
+    if (!sourceCtx) return originalDataUrl ? { dataUrl: originalDataUrl, proporcao: 1.5 } : null;
+    sourceCtx.drawImage(img, 0, 0);
+
+    const pixels = sourceCtx.getImageData(0, 0, source.width, source.height).data;
+    let left = source.width;
+    let top = source.height;
+    let right = -1;
+    let bottom = -1;
+    for (let y = 0; y < source.height; y += 1) {
+      for (let x = 0; x < source.width; x += 1) {
+        if (pixels[(y * source.width + x) * 4 + 3] <= 12) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < left || bottom < top) return originalDataUrl ? { dataUrl: originalDataUrl, proporcao: 1.5 } : null;
+
+    const pad = 4;
+    left = Math.max(0, left - pad);
+    top = Math.max(0, top - pad);
+    right = Math.min(source.width - 1, right + pad);
+    bottom = Math.min(source.height - 1, bottom + pad);
+    const cropW = right - left + 1;
+    const cropH = bottom - top + 1;
+    const output = document.createElement("canvas");
+    output.width = Math.min(480, cropW);
+    output.height = Math.max(1, Math.round(output.width * cropH / cropW));
+    const outputCtx = output.getContext("2d");
+    if (!outputCtx) return originalDataUrl ? { dataUrl: originalDataUrl, proporcao: cropW / cropH } : null;
+    outputCtx.imageSmoothingEnabled = true;
+    outputCtx.imageSmoothingQuality = "high";
+    outputCtx.drawImage(source, left, top, cropW, cropH, 0, 0, output.width, output.height);
+    const optimizedBlob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
+    const dataUrl = optimizedBlob ? await blobToDataUrl(optimizedBlob) : originalDataUrl;
+    return dataUrl ? { dataUrl, proporcao: output.width / output.height } : null;
+  } catch {
+    return originalDataUrl ? { dataUrl: originalDataUrl, proporcao: 1.5 } : null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+let logoOtimizadoPromise: Promise<LogoOtimizado | null> | undefined;
+function loadLogoOtimizado() {
+  logoOtimizadoPromise ??= gerarLogoOtimizado();
+  return logoOtimizadoPromise;
 }
 
 export const SEM_PEDIDO_ENVIADO = "Sem pedido enviado";
@@ -191,37 +267,45 @@ export async function exportCotacaoToPdf(
   rows: ExportRow[],
   pedidos: ExportPedidoForn[]
 ) {
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const doc = new jsPDF({ unit: "pt", format: "a4", compress: true });
   const pageW = doc.internal.pageSize.getWidth();
-  const logo = await loadLogoDataUrl();
+  const pageH = doc.internal.pageSize.getHeight();
+  const grupos = separarGrupos(pedidos);
+  const logo = await loadLogoOtimizado();
 
-  // Header
-  let y = 36;
+  // Cabeçalho com a marca recortada e em resolução adequada para impressão.
   if (logo) {
     try {
-      // Logo 3:2 — manter proporção
-      doc.addImage(logo, "PNG", 36, y - 4, 54, 36, undefined, "FAST");
+      const largura = 132;
+      const altura = Math.min(46, largura / logo.proporcao);
+      doc.addImage(logo.dataUrl, "PNG", 36, 28, largura, altura, undefined, "FAST");
     } catch {
-      // ignore
+      // O relatório continua legível mesmo se a imagem não puder ser incorporada.
     }
   }
-  doc.setFontSize(16);
   doc.setFont("helvetica", "bold");
-  doc.text("Relatório de Cotação", pageW - 36, y + 14, { align: "right" });
-  doc.setFontSize(9);
+  doc.setFontSize(17);
+  doc.setTextColor(35, 45, 65);
+  doc.text("Relatório de Cotação", pageW - 36, 48, { align: "right" });
   doc.setFont("helvetica", "normal");
-  doc.setTextColor(110);
-  doc.text(`Gerado em ${formatDateTime(new Date().toISOString())}`, pageW - 36, y + 28, { align: "right" });
-  doc.setTextColor(0);
-
-  y += 56;
-  doc.setFontSize(12);
-  doc.setFont("helvetica", "bold");
-  doc.text(meta.nome, 36, y);
-  y += 14;
   doc.setFontSize(8.5);
+  doc.setTextColor(105);
+  doc.text(`Gerado em ${formatDateTime(new Date().toISOString())}`, pageW - 36, 64, { align: "right" });
+  doc.setDrawColor(42, 166, 91);
+  doc.setLineWidth(1.5);
+  doc.line(36, 84, pageW - 36, 84);
+
+  let y = 108;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.setTextColor(25);
+  const nomeLinhas = doc.splitTextToSize(meta.nome, pageW - 72);
+  doc.text(nomeLinhas, 36, y);
+  y += nomeLinhas.length * 16 + 2;
+
   doc.setFont("helvetica", "normal");
-  doc.setTextColor(90);
+  doc.setFontSize(8.5);
+  doc.setTextColor(85);
   const lineA = [
     `Criada em: ${formatDateTime(meta.created_at)}`,
     meta.finalizada_at ? `Finalizada em: ${formatDateTime(meta.finalizada_at)}` : null,
@@ -230,105 +314,150 @@ export async function exportCotacaoToPdf(
   ].filter(Boolean).join("  ·  ");
   const lineB = [
     `Produtos: ${meta.produtos_count}`,
-    `Fornecedores: ${meta.fornecedores_count}`,
-    meta.total_pedido != null ? `${ROTULO_TOTAL_COMPRADO}: ${formatBRL(meta.total_pedido)}` : SEM_PEDIDO_ENVIADO,
+    `Fornecedores que responderam: ${meta.fornecedores_count}`,
+    `Fornecedores com pedido enviado: ${grupos.enviados.length}`,
   ].join("  ·  ");
-  // Wrap defensively in case of very long unit names
   const wrappedA = doc.splitTextToSize(lineA, pageW - 72);
   const wrappedB = doc.splitTextToSize(lineB, pageW - 72);
   doc.text(wrappedA, 36, y);
   y += wrappedA.length * 11;
   doc.text(wrappedB, 36, y);
-  y += wrappedB.length * 11 + 6;
-  doc.setTextColor(0);
+  y += wrappedB.length * 11 + 12;
 
-  // Pedidos enviados por fornecedor e, à parte, os grupos teóricos de referência
-  const grupos = separarGrupos(pedidos);
+  // O total usa exclusivamente o valor aprovado dos pedidos enviados.
+  const temPedido = meta.total_pedido != null;
+  doc.setFillColor(...(temPedido ? [237, 248, 241] : [244, 245, 247]) as [number, number, number]);
+  doc.roundedRect(36, y, pageW - 72, 46, 6, 6, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.setTextColor(...(temPedido ? [32, 112, 65] : [95, 100, 110]) as [number, number, number]);
+  doc.text(temPedido ? ROTULO_TOTAL_COMPRADO.toUpperCase() : "COMPRAS REGISTRADAS", 48, y + 15);
+  doc.setFontSize(temPedido ? 16 : 12);
+  doc.text(temPedido ? formatBRL(meta.total_pedido!) : SEM_PEDIDO_ENVIADO, 48, y + 34);
+  y += 46;
+
+  const cursorAtual = () => ((doc as any).lastAutoTable?.finalY ?? y) + 18;
+  const garantirEspaco = (cursor: number, necessario = 100) => {
+    if (cursor + necessario <= pageH - 44) return cursor;
+    doc.addPage();
+    return 42;
+  };
+  const quantidadePdf = (it: ExportRow) => [
+    `${it.qtd} × ${it.embalagem}`,
+    `Fator: ${it.fator} · ${it.qtd * it.fator} ${it.qtd * it.fator === 1 ? "unidade" : "unidades"}`,
+  ].join("\n");
+
+  // Pedidos enviados por fornecedor e, à parte, os grupos teóricos de referência.
   const secao = (lista: ExportPedidoForn[], titulo: string, cor: [number, number, number]) => {
     if (!lista.length) return;
-    let cursor = ((doc as any).lastAutoTable?.finalY ?? y) + 18;
-    if (cursor > 720) {
-      doc.addPage();
-      cursor = 40;
-    }
-    doc.setFontSize(11);
+    let cursor = garantirEspaco(cursorAtual(), 86);
     doc.setFont("helvetica", "bold");
-    doc.text(titulo, 36, cursor);
-    cursor += 8;
+    doc.setFontSize(11);
+    doc.setTextColor(35, 45, 65);
+    const tituloLinhas = doc.splitTextToSize(titulo, pageW - 72);
+    doc.text(tituloLinhas, 36, cursor);
+    cursor += tituloLinhas.length * 12;
 
     for (const g of lista) {
+      cursor = garantirEspaco(cursor, 170);
+      const fornecedor = `${g.fornecedor}${!g.referencia && g.numero ? ` · Pedido #${g.numero}` : ""}`;
       autoTable(doc, {
         startY: cursor + 6,
-        head: [[g.fornecedor, "", "", formatBRL(g.total)]],
+        head: [
+          [
+            { content: fornecedor, colSpan: 3 },
+            { content: `${g.referencia ? "Subtotal" : "Total do pedido"}\n${formatBRL(g.total)}` },
+          ],
+          ["Produto", "Quantidade", "Preço unitário", "Subtotal"],
+        ],
         body: [
           ...(g.itensEstimados ? [[{ content: NOTA_ITENS_ESTIMADOS, colSpan: 4, styles: { fontStyle: "italic" as const, textColor: 110 } }]] : []),
           ...g.itens.map((it) => [
             it.nome,
-            `${it.qtd} × ${it.embalagem}${it.fator > 1 ? ` c/${it.fator} (${it.qtd * it.fator} un)` : ""}`,
+            quantidadePdf(it),
             !g.itensEstimados && it.precoUnit != null ? formatBRL(it.precoUnit) : "—",
             !g.itensEstimados && it.total != null ? formatBRL(it.total) : "—",
           ]),
         ] as any,
-        styles: { fontSize: 8.5, cellPadding: 3.5 },
-        headStyles: { fillColor: cor, textColor: 255 },
+        styles: {
+          fontSize: 8.2,
+          cellPadding: 4,
+          valign: "top",
+          lineColor: [224, 228, 234],
+          lineWidth: 0.4,
+        },
+        headStyles: { fillColor: cor, textColor: 255, fontStyle: "bold" },
+        alternateRowStyles: { fillColor: [249, 250, 252] },
         columnStyles: {
-          0: { cellWidth: 220 },
-          2: { halign: "right" },
+          0: { cellWidth: 244 },
+          1: { cellWidth: 100 },
+          2: { cellWidth: 84, halign: "right" },
           3: { halign: "right" },
         },
-        margin: { left: 36, right: 36 },
+        margin: { left: 36, right: 36, top: 42, bottom: 44 },
+        rowPageBreak: "avoid",
+        showHead: "everyPage",
+        didParseCell: (data) => {
+          if (data.section === "head" && data.row.index === 0 && data.column.index === 3) {
+            data.cell.styles.halign = "right";
+          }
+          if (data.section === "head" && data.row.index === 1) {
+            data.cell.styles.fillColor = [232, 237, 244];
+            data.cell.styles.textColor = [45, 55, 75];
+            data.cell.styles.fontSize = 7.5;
+          }
+        },
       });
-      cursor = (doc as any).lastAutoTable.finalY + 6;
+      cursor = (doc as any).lastAutoTable.finalY + 14;
     }
   };
-  secao(grupos.enviados, "Pedidos por fornecedor", [60, 80, 110]);
-  secao(grupos.referencia, ROTULO_REFERENCIA, [130, 130, 130]);
+  secao(grupos.enviados, "Pedidos por fornecedor", [48, 83, 113]);
+  secao(grupos.referencia, ROTULO_REFERENCIA, [115, 120, 130]);
 
   // Itens sem preço
   const semPrecoPdf = rows.filter((r) => r.precoUnit == null);
   if (semPrecoPdf.length) {
-    let cursor = ((doc as any).lastAutoTable?.finalY ?? y) + 18;
-    if (cursor > 700) {
-      doc.addPage();
-      cursor = 40;
-    }
-    doc.setFontSize(11);
+    let cursor = garantirEspaco(cursorAtual(), 110);
     doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(35, 45, 65);
     doc.text(`Itens sem preço (${semPrecoPdf.length})`, 36, cursor);
-    cursor += 12;
-    doc.setFontSize(8.5);
+    cursor += 13;
     doc.setFont("helvetica", "normal");
-    doc.setTextColor(110);
+    doc.setFontSize(8.5);
+    doc.setTextColor(105);
     doc.text(
       "Nenhum fornecedor informou preço para estes itens, então eles não entraram em nenhum pedido.",
       36,
-      cursor
+      cursor,
+      { maxWidth: pageW - 72 },
     );
     doc.setTextColor(0);
     autoTable(doc, {
-      startY: cursor + 8,
-      head: [["Item", "Embal.", "Fator", "Qtd"]],
+      startY: cursor + 9,
+      head: [["Produto", "Embalagem", "Fator", "Quantidade"]],
       body: semPrecoPdf.map((r) => [r.nome, r.embalagem, `×${r.fator}`, String(r.qtd)]),
-      styles: { fontSize: 8.5, cellPadding: 3.5 },
+      styles: { fontSize: 8.5, cellPadding: 4 },
       headStyles: { fillColor: [150, 70, 40], textColor: 255 },
-      columnStyles: { 0: { cellWidth: 260 }, 2: { halign: "center" }, 3: { halign: "center" } },
-      margin: { left: 36, right: 36 },
+      columnStyles: { 0: { cellWidth: 300 }, 2: { halign: "center" }, 3: { halign: "center" } },
+      margin: { left: 36, right: 36, top: 42, bottom: 44 },
+      rowPageBreak: "avoid",
+      showHead: "everyPage",
     });
   }
-
-  // Footer page numbers
 
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
+    doc.setDrawColor(225);
+    doc.setLineWidth(0.5);
+    doc.line(36, pageH - 32, pageW - 36, pageH - 32);
+    doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
-    doc.setTextColor(140);
-    doc.text(
-      `Compra360 · ${meta.nome} · Página ${i}/${pageCount}`,
-      pageW / 2,
-      doc.internal.pageSize.getHeight() - 18,
-      { align: "center" }
-    );
+    doc.setTextColor(130);
+    const rodape = doc.splitTextToSize(`Compra360 · ${meta.nome}`, pageW - 150)[0];
+    doc.text(rodape, 36, pageH - 17);
+    doc.text(`Página ${i}/${pageCount}`, pageW - 36, pageH - 17, { align: "right" });
   }
 
   doc.save(`${safeFile(meta.nome)}_compra360.pdf`);
