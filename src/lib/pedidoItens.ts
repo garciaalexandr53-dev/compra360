@@ -86,12 +86,13 @@ export async function salvarPedidoEnviado(params: {
   const condicoes = condicoesPedido(params.pagamento);
   await exigirCotacaoAtiva(params.cotacaoId);
 
-  const { data: existing, error: erroBusca } = await supabase
+  const buscarPedido = () => supabase
     .from("pedidos")
     .select("id, numero, status, enviado_at, itens, versao, created_at, condicoes")
     .eq("cotacao_id", params.cotacaoId)
-    .eq("fornecedor_id", params.fornecedorId)
-    .order("status", { ascending: false })
+    .eq("fornecedor_id", params.fornecedorId);
+  const { data: existing, error: erroBusca } = await buscarPedido()
+    .in("status", ["enviado", "confirmado", "recebido"])
     .order("enviado_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
     .order("id")
@@ -99,23 +100,30 @@ export async function salvarPedidoEnviado(params: {
     .maybeSingle();
   // Sem saber se o pedido já existe, não gravar: evitaria um pedido duplicado.
   if (erroBusca) throw erroBusca;
+  let rascunho: any = null;
+  if (!existing) {
+    const { data, error } = await buscarPedido().eq("status", "rascunho")
+      .order("enviado_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).order("id").limit(1).maybeSingle();
+    if (error) throw error;
+    rascunho = data;
+  }
 
   // Recalcula a decisão se outro aparelho enviou/conferiu entre a leitura e a gravação.
-  let ex = existing as any;
+  let ex = (existing ?? rascunho) as any;
   for (let tentativa = 0; tentativa < 3; tentativa++) {
     let mudou = false;
     let atualizado = false;
     if (ex) {
-    const jaEnviado = ex.status !== "rascunho" && !!ex.enviado_at;
-    // A conferência da loja só é reaberta quando os itens mudam de fato.
-    mudou = assinaturaItens(ex.itens) !== assinaturaItens(itens);
-    if (ex.status === "recebido" && mudou) {
-      const ok = window.confirm(
-        `O pedido #${ex.numero} (${params.fornecedorNome || "fornecedor"}) já foi conferido na loja.\n\nEnviar uma versão corrigida vai reabrir a conferência desse pedido. Continuar?`,
-      );
-      if (!ok) return null;
-    }
-    atualizado = jaEnviado && !!ex.itens && (mudou || condicoesMudaram(ex.condicoes, condicoes));
+      const jaEnviado = ex.status !== "rascunho" && !!ex.enviado_at;
+      // A conferência da loja só é reaberta quando os itens mudam de fato.
+      mudou = assinaturaItens(ex.itens) !== assinaturaItens(itens);
+      if (ex.status === "recebido" && mudou) {
+        const ok = window.confirm(
+          `O pedido #${ex.numero} (${params.fornecedorNome || "fornecedor"}) já foi conferido na loja.\n\nEnviar uma versão corrigida vai reabrir a conferência desse pedido. Continuar?`,
+        );
+        if (!ok) return null;
+      }
+      atualizado = jaEnviado && !!ex.itens && (mudou || condicoesMudaram(ex.condicoes, condicoes));
     }
     const { data, error } = await supabase.rpc("enviar_pedido" as never, {
       _cotacao_id: params.cotacaoId, _fornecedor_id: params.fornecedorId,

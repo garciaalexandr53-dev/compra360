@@ -140,7 +140,7 @@ select t.ok(t.recusado(t.u1(format($$update precos set preco = 1 where cotacao_p
 \echo == 7. Versão antiga do aplicativo (exceção temporária)
 insert into t.ids select 'V', t.cotacao(:U1, 'rascunho');
 select t.ok(t.u1(format($$update cotacoes set status = 'finalizada', finalizada_at = now(), nome = 'Cotação antiga' where id = '%s'$$, t.c('V'))) = 'feito', 'versão antiga: finaliza a cotação diretamente');
-select t.u1(format($$update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = '%s' and status = 'rascunho' and fornecedor_id in (%L)$$, t.c('V'), :F2)) as r \gset
+select t.u1(format($$update pedidos set status = 'enviado', enviado_at = (select finalizada_at from cotacoes where id = '%1$s') where cotacao_id = '%1$s' and status = 'rascunho' and fornecedor_id in (%L)$$, t.c('V'), :F2)) as r \gset
 select t.ok(:'r' = 'feito' and (select count(*) = 2 and bool_and(status = 'enviado' and enviado_at is not null) from pedidos where cotacao_id = t.c('V')), 'versão antiga: marcação dos rascunhos logo depois continua funcionando');
 select t.ok(count(*) = 1 and bool_and(not vigente and motivo_substituicao = 'envio_fora_da_conclusao'), 'como já acontecia: o registro deixa de ser vigente e a compra é calculada na hora') from cotacao_economias where cotacao_id = t.c('V');
 insert into t.ids select 'V2', t.cotacao(:U1, 'rascunho');
@@ -166,14 +166,15 @@ insert into t.ids select 'D4', t.cotacao(:U1);
 update precos set fornecedor_id = '11111111-0000-4000-8000-0000000000aa' where fornecedor_id = :F2 and cotacao_produto_id in (select id from cotacao_produtos where cotacao_id = t.c('D4'));
 update pedidos set fornecedor_id = '11111111-0000-4000-8000-0000000000aa' where fornecedor_id = :F2 and cotacao_id = t.c('D4');
 select t.finalizar(t.c('D4'));
-delete from fornecedores where id = '11111111-0000-4000-8000-0000000000aa';
-select t.ok((select count(*) = 1 from pedidos where cotacao_id = t.c('D4')) and (select count(*) = 4 from precos p join cotacao_produtos cp on cp.id = p.cotacao_produto_id where cp.cotacao_id = t.c('D4')),
-  'fornecedor apagado: pedidos e preços dele saem em cascata, como já acontecia');
-select t.ok(count(*) = 1 and bool_and(not vigente and motivo_substituicao = 'pedidos_alterados' and economia = 47.04), 'e o valor congelado deixa de ser vigente (calculado na hora), preservado como histórico') from cotacao_economias where cotacao_id = t.c('D4');
+select t.como('service_role', null, $$delete from fornecedores where id = '11111111-0000-4000-8000-0000000000aa'$$) as r \gset
+select t.ok(t.recusado(:'r'), 'excluir fornecedor que apagaria pedidos finalizados é recusado');
+select t.ok((select count(*) = 2 from pedidos where cotacao_id = t.c('D4')) and (select count(*) = 6 from precos p join cotacao_produtos cp on cp.id = p.cotacao_produto_id where cp.cotacao_id = t.c('D4')),
+  'exclusão indireta recusada: pedidos e preços preservados');
+select t.ok(count(*) = 1 and bool_and(vigente and economia = 47.04), 'e o valor congelado permanece intacto') from cotacao_economias where cotacao_id = t.c('D4');
 insert into produtos (id, nome, user_id) values ('22222222-0000-4000-8000-000000000001', 'Produto de cadastro', :U1);
 update cotacao_produtos set produto_id = '22222222-0000-4000-8000-000000000001' where cotacao_id = t.c('D3') and nome like 'Painel%';
 select t.u1($$delete from produtos where id = '22222222-0000-4000-8000-000000000001'$$) as r \gset
-select t.ok(:'r' = 'feito' and (select count(*) = 1 from cotacao_produtos where cotacao_id = t.c('D3')), 'produto apagado do cadastro: sai da cotação em cascata, como já acontecia');
+select t.ok(t.recusado(:'r') and (select count(*) = 2 from cotacao_produtos where cotacao_id = t.c('D3')), 'excluir produto que apagaria quantidades finalizadas é recusado');
 
 \echo == 9. Unificação de fornecedores pelo administrador
 insert into t.ids select 'M', t.cotacao(:U1); select t.finalizar(t.c('M'));
@@ -185,9 +186,9 @@ begin
   return 'unificado';
 end $$;
 select t.como('authenticated', :ADM, format($$select t.unificar(%L, %L, '%s')$$, :F2, :F4, t.c('M'))) as r \gset
-select t.ok(:'r' = 'unificado' and (select count(*) = 1 from pedidos where cotacao_id = t.c('M') and fornecedor_id = :F4), 'unificação pelo administrador: fornecedor do pedido e dos preços é trocado');
-select t.ok(count(*) = 1 and bool_and(not vigente and motivo_substituicao = 'pedidos_alterados'), 'e o valor congelado deixa de ser vigente') from cotacao_economias where cotacao_id = t.c('M');
-select t.ok(t.recusado(t.u1(format($$select t.unificar(%L, %L, '%s')$$, :F4, :F2, t.c('M')))), 'a mesma troca por quem não é administrador: recusada');
+select t.ok(t.recusado(:'r') and (select count(*) = 1 from pedidos where cotacao_id = t.c('M') and fornecedor_id = :F2), 'unificação que moveria pedidos finalizados é recusada, inclusive para administrador');
+select t.ok(count(*) = 1 and bool_and(vigente), 'unificação recusada: economia congelada preservada') from cotacao_economias where cotacao_id = t.c('M');
+select t.ok(t.recusado(t.u1(format($$select t.unificar(%L, %L, '%s')$$, :F2, :F4, t.c('M')))), 'a mesma troca por quem não é administrador: recusada');
 
 \echo == 10. Permissões
 select t.ok(not has_function_privilege('anon', 'public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean)', 'execute')
@@ -200,3 +201,17 @@ select t.ok(t.u1($$select public._trava_finalizada_recusar('x')$$) like 'ERRO 42
 insert into t.ids select 'L', t.cotacao(:U1);
 select t.ok(t.u1(format($$select public.enviar_pedido('%s', %L, 1, '[]', '{}', 'dddddddd-0000-4000-8000-000000000004')$$, t.c('L'), :F1)) like 'ERRO 42501%', 'loja diferente da cotação é recusada');
 select t.ok(t.u1(format($$select public.enviar_pedido('%s', %L, 1, '[]', '{}')$$, t.c('L'), :F4)) like 'ERRO 42501%', 'fornecedor de fora da cotação é recusado');
+
+\echo == 13. Segunda camada: manutenção excepcional não mantém registro falso como congelado
+alter table pedidos disable trigger trava_finalizada_pedidos;
+update pedidos set itens = '[{"produto":"Outro produto","quantidade":12,"fator":1,"preco":4.99,"total":59.88}]' where cotacao_id = t.c('M') and fornecedor_id = :F1;
+alter table pedidos enable trigger trava_finalizada_pedidos;
+select t.ok(count(*) = 1 and bool_and(not vigente and motivo_substituicao = 'pedidos_alterados' and economia = 47.04),
+ 'se itens mudarem com mesmo total durante manutenção: registro aposentado, valor preservado, nenhum recálculo') from cotacao_economias where cotacao_id = t.c('M');
+
+insert into t.ids select 'E', t.cotacao(:U1, 'rascunho'); select t.finalizar(t.c('E'));
+select t.ok(t.recusado(t.u1(format($$update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = '%s' and status = 'rascunho'$$, t.c('E')))),
+ 'a exceção não libera um envio tardio com data diferente da finalização');
+insert into t.ids select 'DUP', t.cotacao(:U1);
+select t.ok(t.u1(format($$insert into pedidos (cotacao_id, fornecedor_id, created_by) values ('%s', %L, auth.uid())$$, t.c('DUP'), :F1)) like 'ERRO 23505%%',
+ 'gravação direta não cria um segundo pedido para o mesmo fornecedor');

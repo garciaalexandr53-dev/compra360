@@ -591,16 +591,9 @@ const HistoricoPage = () => {
     mutationFn: async () => {
       const ids = cotacoes.map((c) => c.id);
       if (!ids.length) return;
-      for (const cotId of ids) {
-        const { data: cps } = await supabase.from("cotacao_produtos").select("id").eq("cotacao_id", cotId);
-        if (cps?.length) {
-          const cpIds = cps.map((cp: any) => cp.id);
-          await supabase.from("precos").delete().in("cotacao_produto_id", cpIds);
-        }
-        await supabase.from("cotacao_produtos").delete().eq("cotacao_id", cotId);
-        await supabase.from("cotacao_fornecedores").delete().eq("cotacao_id", cotId);
-      }
-      await supabase.from("cotacoes").delete().in("id", ids);
+      // A exclusão da cotação remove os filhos em cascata na mesma operação.
+      const { error } = await supabase.from("cotacoes").delete().in("id", ids);
+      if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cotacoes-historico-v2"] });
@@ -612,14 +605,8 @@ const HistoricoPage = () => {
 
   const deleteSingleMutation = useMutation({
     mutationFn: async (cotId: string) => {
-      const { data: cps } = await supabase.from("cotacao_produtos").select("id").eq("cotacao_id", cotId);
-      if (cps?.length) {
-        const cpIds = cps.map((cp: any) => cp.id);
-        await supabase.from("precos").delete().in("cotacao_produto_id", cpIds);
-      }
-      await supabase.from("cotacao_produtos").delete().eq("cotacao_id", cotId);
-      await supabase.from("cotacao_fornecedores").delete().eq("cotacao_id", cotId);
-      await supabase.from("cotacoes").delete().eq("id", cotId);
+      const { error } = await supabase.from("cotacoes").delete().eq("id", cotId);
+      if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cotacoes-historico-v2"] });

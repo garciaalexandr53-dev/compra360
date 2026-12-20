@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Plus, Search, Save, RefreshCw, FileWarning, Filter, Users, Sparkles, Wand2, MoreHorizontal, FileSpreadsheet, RotateCcw, Copy, HelpCircle, ClipboardCopy, Trash2, Target, ArrowLeft, ArrowRight, AlertTriangle, Table2, List } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import { exigirCotacaoAtiva } from "@/lib/protecaoCotacao";
+import { useProtecaoCotacao } from "@/hooks/useProtecaoCotacao";
 import { compraEncerrada, finalizarCotacao, MENSAGEM_FALHA_FINALIZACAO } from "@/lib/finalizarCotacao";
 import { formatBRL, formatNumber } from "@/lib/format";
 import * as XLSX from "xlsx";
@@ -296,23 +298,36 @@ const CotacaoPage = () => {
     seededPricesRef.current = lp;
   }, [cotacaoProdutos, fornecedores, priceMap]);
 
+  useProtecaoCotacao(cotacaoAtiva?.id);
   // ── Mutations ──
   const savePriceMutation = useMutation({
     mutationFn: async ({ cpId, fornecedorId, preco }: { cpId: string; fornecedorId: string; preco: number | null }) => {
+      if (!cotacaoAtiva) throw new Error("Cotação não encontrada. Atualize a tela.");
+      await exigirCotacaoAtiva(cotacaoAtiva.id);
       const existing = precos.find((p) => p.cotacao_produto_id === cpId && p.fornecedor_id === fornecedorId);
       if (existing) { const { error } = await supabase.from("precos").update({ preco }).eq("id", existing.id); if (error) throw error; }
       else if (preco !== null) { const { error } = await supabase.from("precos").insert({ cotacao_produto_id: cpId, fornecedor_id: fornecedorId, preco }); if (error) throw error; }
+    },
+    onError: (e: any) => {
+      toast.error(e.message || "Não foi possível salvar o preço.");
+      void queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
     },
   });
 
   const updateCpMutation = useMutation({
     mutationFn: async ({ cpId, field, value }: { cpId: string; field: string; value: any }) => {
+      if (!cotacaoAtiva) throw new Error("Cotação não encontrada. Atualize a tela.");
+      await exigirCotacaoAtiva(cotacaoAtiva.id);
       if (field === "quantidade") { const { error } = await supabase.from("cotacao_produtos").update({ quantidade: value }).eq("id", cpId); if (error) throw error; }
       else if (field === "fator") { const { error } = await supabase.from("cotacao_produtos").update({ fator_embalagem: value }).eq("id", cpId); if (error) throw error; }
       else if (field === "embalagem") { const { error } = await supabase.from("cotacao_produtos").update({ tipo_embalagem: value }).eq("id", cpId); if (error) throw error; }
       else if (field === "nome") { const cp = cotacaoProdutos.find(c => c.id === cpId); if (cp?.produto_id) { const { error } = await supabase.from("produtos").update({ [field]: value }).eq("id", cp.produto_id); if (error) throw error; } }
     },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["cotacao-produtos"] }); queryClient.invalidateQueries({ queryKey: ["produtos"] }); },
+    onError: (e: any) => {
+      toast.error(e.message || "Não foi possível alterar o produto.");
+      void queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
+    },
   });
 
   const lastDeletedRef = useRef<{
@@ -322,6 +337,8 @@ const CotacaoPage = () => {
 
   const deleteCpMutation = useMutation({
     mutationFn: async (cpId: string) => {
+      if (!cotacaoAtiva) throw new Error("Cotação não encontrada. Atualize a tela.");
+      await exigirCotacaoAtiva(cotacaoAtiva.id);
       // Save FULL snapshot for undo — nome/ean/catalogo_mestre_id/embalagem/fator
       // devem ser preservados porque cotacao_produtos.nome é NOT NULL e o item
       // pode vir do catálogo global (sem produto_id).
@@ -511,7 +528,8 @@ const CotacaoPage = () => {
   const saveAll = async () => {
     const promises: Promise<any>[] = [];
     Object.entries(localPrices).forEach(([cpId, fPrices]) => { Object.entries(fPrices).forEach(([fId, val]) => { const numVal = val ? parseFloat(val.replace(",", ".").replace(/[^0-9.]/g, "")) : null; const currentDb = priceMap[cpId]?.[fId] ?? null; if (numVal !== currentDb) promises.push(savePriceMutation.mutateAsync({ cpId, fornecedorId: fId, preco: isNaN(numVal!) ? null : numVal })); }); });
-    await Promise.all(promises);
+    try { await Promise.all(promises); }
+    catch { return; } // cada gravação mostra seu erro; nunca anunciar sucesso após uma recusa
     queryClient.invalidateQueries({ queryKey: ["precos"] });
     toast.success("Preços salvos!");
   };

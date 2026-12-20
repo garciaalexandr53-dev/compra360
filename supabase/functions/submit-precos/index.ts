@@ -122,6 +122,14 @@ Deno.serve(async (req) => {
       .upsert(rows, { onConflict: "cotacao_produto_id,fornecedor_id" });
 
     if (upsertErr) {
+      // A finalização pode acontecer entre a validação acima e o upsert.
+      // A trava do banco recusa a operação inteira; não é uma falha interna.
+      if (upsertErr.code === "C360F") {
+        return new Response(
+          JSON.stringify({ error: "Esta cotação já foi finalizada e não está mais aceitando preços.", code: "C360F" }),
+          { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
       console.error("submit-precos upsert error:", upsertErr);
       return new Response(
         JSON.stringify({ error: "Erro ao salvar preços: " + upsertErr.message }),

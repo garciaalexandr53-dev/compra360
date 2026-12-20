@@ -27,7 +27,7 @@ echo "   respostas do envio: $(cat /tmp/trava_b_[0-9]*.txt | sort | uniq -c | tr
 
 echo "c) aparelho A finaliza (transação aberta por 1,5 s) e o aparelho B tenta reenviar com itens diferentes, gravando direto"
 C=$(novo); (L -c "begin" -c "$FIN '$C'" -c "select pg_sleep(1.5)" -c "commit" >/dev/null 2>&1 &); sleep 0.4
-como "update pedidos set itens = '$ITENS', total = 25.5, enviado_at = now() where cotacao_id = '$C' and fornecedor_id = '11111111-0000-4000-8000-000000000001'" | cut -c1-90
+como "update pedidos set itens = '$ITENS', total = 25.5, enviado_at = (select finalizada_at from cotacoes where id = '$C') where cotacao_id = '$C' and fornecedor_id = '11111111-0000-4000-8000-000000000001'" | cut -c1-90
 L -At -c "select 'registro vigente: ' || count(*) filter (where vigente) || ', total do pedido: ' || (select total from pedidos where cotacao_id = '$C' and fornecedor_id = '11111111-0000-4000-8000-000000000001') from cotacao_economias where cotacao_id = '$C'"
 
 echo "d) o mesmo, com o aparelho B alterando preço e quantidade"
@@ -45,13 +45,13 @@ C=$(novo)
 for i in $(seq 30); do L -At -c "select t.como('service_role', null, \$q\$update precos set preco = preco + 0.01 where cotacao_produto_id in (select id from cotacao_produtos where cotacao_id = '$C')\$q\$)" 2>&1 | cut -c1-10 & [ $i = 15 ] && (L -c "$FIN '$C'" >/dev/null 2>&1 &); done | sort | uniq -c | tr '\n' ' '; wait; echo
 
 echo "g) versão antiga: dois rascunhos marcados ao mesmo tempo depois da finalização (exceção temporária)"
-C=$(novo rascunho); L -c "insert into pedidos (cotacao_id, fornecedor_id, status, total, created_by) values ('$C', '$F3', 'rascunho', 10, '$U1')" -c "$FIN '$C'" >/dev/null
-(L -c "begin" -c "update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = '$C' and fornecedor_id = '11111111-0000-4000-8000-000000000002'" -c "select pg_sleep(1.5)" -c "commit" >/dev/null 2>&1 &); sleep 0.4
-L -c "update pedidos set status = 'enviado', enviado_at = now() where cotacao_id = '$C' and fornecedor_id = '$F3'" 2>&1 | cut -c1-80; sleep 1.5
+C=$(novo rascunho); L -c "insert into pedidos (cotacao_id, fornecedor_id, status, total, created_by) values ('$C', '$F3', 'rascunho', 10, '$U1')" -c "update cotacao_fornecedores set status_envio = 'enviado' where cotacao_id = '$C'" -c "$FIN '$C'" >/dev/null
+(L -c "begin" -c "update pedidos set status = 'enviado', enviado_at = (select finalizada_at from cotacoes where id = '$C') where cotacao_id = '$C' and fornecedor_id = '11111111-0000-4000-8000-000000000002'" -c "select pg_sleep(1.5)" -c "commit" >/dev/null 2>&1 &); sleep 0.4
+L -c "update pedidos set status = 'enviado', enviado_at = (select finalizada_at from cotacoes where id = '$C') where cotacao_id = '$C' and fornecedor_id = '$F3'" 2>&1 | cut -c1-80; sleep 1.5
 L -At -c "select 'pedidos enviados: ' || count(*) filter (where status = 'enviado') || ' de ' || count(*) from pedidos where cotacao_id = '$C'"
 
 echo "h) cotação apagada pelo Histórico enquanto outra sessão grava preço nela"
-C=$(novo); L -c "$FIN '$C'" >/dev/null
+C=$(novo); L -c "update cotacao_fornecedores set status_envio = 'enviado' where cotacao_id = '$C'" -c "$FIN '$C'" >/dev/null
 (L -c "begin" -c "delete from cotacoes where id = '$C'" -c "select pg_sleep(1)" -c "commit" >/dev/null 2>&1 &); sleep 0.3
 como "update precos set preco = 2 where cotacao_produto_id in (select id from cotacao_produtos where cotacao_id = '$C')" | cut -c1-60; sleep 1
 L -At -c "select 'cotação ainda existe: ' || exists (select 1 from cotacoes where id = '$C')"

@@ -12,9 +12,9 @@
 -- O que continua funcionando:
 --   reabrir a cotação (volta a "ativa" e tudo é liberado de novo);
 --   conferência e recebimento (enviado -> confirmado -> recebido, sem tocar no conteúdo);
---   apagar a cotação inteira pelo Histórico e exclusões em cascata já existentes (conta,
---   fornecedor e produto apagados), que chegam aqui por dentro de outra operação do banco;
---   unificação de cadastros de fornecedor pelo administrador (troca apenas o fornecedor).
+--   apagar a cotação inteira pelo Histórico (os filhos só são removidos depois do pai).
+-- Exclusões de fornecedor/produto e unificações que apagariam ou moveriam dados de compras
+-- finalizadas são recusadas: a cotação precisa ser reaberta primeiro.
 -- Exceção temporária (seção 2): a versão antiga do aplicativo finaliza a cotação e só depois
 -- marca os rascunhos como enviados. Essa marcação, sem nenhuma mudança de conteúdo, continua
 -- aceita até retirar_excecao.sql ser aplicado.
@@ -34,7 +34,8 @@ begin
 end $$;
 
 -- 2. Exceção temporária para a versão antiga do aplicativo -----------------------------------
--- true: aceita rascunho -> enviado, sem mudança de conteúdo, em cotação já finalizada.
+-- true: aceita rascunho -> enviado sem mudança, com a data exata da finalização
+-- e o envio já registrado para o fornecedor (o que a versão publicada faz).
 -- retirar_excecao.sql troca para false quando não houver mais aparelhos com a versão antiga.
 create function public._trava_finalizada_aceita_marcacao_tardia() returns boolean
 language sql stable set search_path = '' as $$ select true $$;
@@ -45,11 +46,10 @@ language sql stable set search_path = '' as $$ select true $$;
 -- ou o pedido entra antes e faz parte da compra, ou é recusado. Nunca fica no meio.
 create function public._trava_finalizada_pedidos() returns trigger
 language plpgsql security invoker set search_path = '' as $$
-declare st public.cotacao_status; alvo uuid;
+declare st public.cotacao_status; alvo uuid; fim timestamptz;
 begin
-  if tg_op = 'DELETE' and pg_catalog.pg_trigger_depth() > 1 then return old; end if;
   if tg_op = 'INSERT' then alvo := new.cotacao_id; else alvo := old.cotacao_id; end if;
-  select c.status into st from public.cotacoes c where c.id = alvo for no key update;
+  select c.status, c.finalizada_at into st, fim from public.cotacoes c where c.id = alvo for no key update;
   if tg_op = 'UPDATE' and new.cotacao_id is distinct from old.cotacao_id then
     if st = 'finalizada' then perform public._trava_finalizada_recusar('O pedido não pode sair de uma compra finalizada.'); end if;
     select c.status into st from public.cotacoes c where c.id = new.cotacao_id for no key update;
@@ -57,6 +57,9 @@ begin
     return new;
   end if;
   if st is distinct from 'finalizada' then
+    if tg_op = 'INSERT' and exists (select 1 from public.pedidos p where p.cotacao_id = new.cotacao_id and p.fornecedor_id = new.fornecedor_id) then
+      raise exception 'Já existe pedido deste fornecedor nesta cotação. Atualize a tela.' using errcode = '23505';
+    end if;
     if tg_op = 'DELETE' then return old; end if;
     return new;
   end if;
@@ -70,7 +73,7 @@ begin
   if (to_jsonb(new) - 'status' - 'enviado_at' - 'fornecedor_id') is distinct from (to_jsonb(old) - 'status' - 'enviado_at' - 'fornecedor_id') then
     perform public._trava_finalizada_recusar('Itens, total, condições e demais dados do pedido não podem mudar em uma compra finalizada.');
   end if;
-  if new.fornecedor_id is distinct from old.fornecedor_id and not coalesce(public.is_admin(), false) then
+  if new.fornecedor_id is distinct from old.fornecedor_id then
     perform public._trava_finalizada_recusar('O fornecedor do pedido não pode mudar em uma compra finalizada.');
   end if;
   if new.status = old.status
@@ -79,7 +82,9 @@ begin
     if new.enviado_at is distinct from old.enviado_at then
       perform public._trava_finalizada_recusar('A data de envio do pedido não pode mudar em uma compra finalizada.');
     end if;
-  elsif old.status = 'rascunho' and new.status = 'enviado' and public._trava_finalizada_aceita_marcacao_tardia() then
+  elsif old.status = 'rascunho' and new.status = 'enviado' and public._trava_finalizada_aceita_marcacao_tardia()
+    and new.enviado_at = fim
+    and exists (select 1 from public.cotacao_fornecedores cf where cf.cotacao_id = new.cotacao_id and cf.fornecedor_id = new.fornecedor_id and cf.status_envio = 'enviado') then
     null; -- versão antiga do aplicativo: marcação logo após finalizar (exceção temporária)
   else
     perform public._trava_finalizada_recusar('A situação do pedido só pode avançar para confirmado ou recebido em uma compra finalizada.');
@@ -93,7 +98,6 @@ create function public._trava_finalizada_precos() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 declare st public.cotacao_status; alvo uuid;
 begin
-  if tg_op = 'DELETE' and pg_catalog.pg_trigger_depth() > 1 then return old; end if;
   if tg_op = 'UPDATE'
      and new.preco is not distinct from old.preco
      and new.cotacao_produto_id is not distinct from old.cotacao_produto_id
@@ -110,7 +114,7 @@ begin
       perform public._trava_finalizada_recusar('Não é possível apagar preço de uma compra finalizada.');
     elsif new.preco is distinct from old.preco or new.cotacao_produto_id is distinct from old.cotacao_produto_id then
       perform public._trava_finalizada_recusar('O preço não pode mudar em uma compra finalizada.');
-    elsif not coalesce(public.is_admin(), false) then
+    else
       perform public._trava_finalizada_recusar('O fornecedor do preço não pode mudar em uma compra finalizada.');
     end if;
   end if;
@@ -130,7 +134,6 @@ create function public._trava_finalizada_cotacao_produtos() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 declare st public.cotacao_status; alvo uuid;
 begin
-  if tg_op = 'DELETE' and pg_catalog.pg_trigger_depth() > 1 then return old; end if;
   if tg_op = 'UPDATE'
      and new.quantidade is not distinct from old.quantidade
      and new.fator_embalagem is not distinct from old.fator_embalagem
@@ -160,7 +163,7 @@ end $$;
 
 -- 6. Segunda camada: valor congelado nunca fica desatualizado --------------------------------
 -- Se, apesar da proteção, o conteúdo de um pedido já enviado mudar em compra finalizada
--- (unificação de fornecedores, fornecedor apagado, proteção pausada), o registro vigente da
+-- (por exemplo, durante uma manutenção com a proteção pausada), o registro vigente da
 -- economia é preservado como histórico, deixa de ser vigente (pedidos_alterados) e a compra
 -- passa a ser apresentada como calculada na hora. Nada é recalculado.
 -- Uma falha aqui nunca impede a operação: fica apenas o aviso no registro do banco.

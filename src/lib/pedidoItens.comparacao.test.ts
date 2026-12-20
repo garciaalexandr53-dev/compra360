@@ -3,17 +3,23 @@ import { assinaturaItens, salvarPedidoEnviado } from "./pedidoItens";
 
 // Banco de teste em memória: guarda o pedido como o banco real guardaria.
 const db = vi.hoisted(() => ({ pedido: null as any, erroBusca: null as any, gravacoes: 0 }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: () => {
-  let pendente: any = null;
-  const chain: any = {
-    select: () => chain, eq: () => chain, limit: () => chain,
-    maybeSingle: async () => ({ data: db.pedido, error: db.erroBusca }),
-    update: (v: any) => { pendente = { ...db.pedido, ...v }; return chain; },
-    insert: (v: any) => { pendente = { id: "p1", numero: 2001, created_at: "2026-12-16T13:00:00.000Z", versao: 1, ...v }; return chain; },
-    single: async () => { db.pedido = pendente; db.gravacoes++; return { data: db.pedido, error: null }; },
-  };
-  return chain;
-} } }));
+vi.mock("./protecaoCotacao", async (load) => ({ ...await load<typeof import("./protecaoCotacao")>(), exigirCotacaoAtiva: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {
+  from: () => {
+    const chain: any = { select: () => chain, eq: () => chain, in: () => chain, order: () => chain, limit: () => chain,
+      maybeSingle: async () => ({ data: db.pedido, error: db.erroBusca }) };
+    return chain;
+  },
+  rpc: async (_name: string, p: any) => {
+    const anterior = db.pedido;
+    db.pedido = { id: "p1", numero: 2001, created_at: "2026-12-16T13:00:00.000Z", ...anterior,
+      itens: p._itens, condicoes: p._condicoes, total: p._total,
+      versao: (anterior?.versao || 1) + (p._atualizado ? 1 : 0),
+      enviado_at: new Date().toISOString(), status: anterior?.status === "recebido" && !p._itens_mudaram ? "recebido" : "enviado" };
+    db.gravacoes++;
+    return { data: { ...db.pedido, gravado: true, atualizado: p._atualizado }, error: null };
+  }
+} }));
 
 const arroz = { produto: "Arroz Tio João 5kg", embalagem: "FD", fator: 6, quantidade: 2, preco: 24.9, total: 298.8 };
 const feijao = { produto: "Feijão Carioca 1kg", embalagem: "FD", fator: 10, quantidade: 1, preco: 7.5, total: 75 };

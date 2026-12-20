@@ -1,17 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { salvarPedidoEnviado, snapshotItens } from "./pedidoItens";
 
-const mocks = vi.hoisted(() => ({ existing: null as any, update: vi.fn(), insert: vi.fn(), saved: null as any }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: () => {
-  const chain: any = {
-    select: () => chain, eq: () => chain, limit: () => chain,
-    maybeSingle: async () => ({ data: mocks.existing }),
-    update: (value: any) => { mocks.update(value); return chain; },
-    insert: (value: any) => { mocks.insert(value); return chain; },
-    single: async () => ({ data: mocks.saved, error: null }),
-  };
-  return chain;
-} } }));
+const mocks = vi.hoisted(() => ({ existing: null as any, rpc: vi.fn(), saved: null as any }));
+vi.mock("./protecaoCotacao", async (load) => ({ ...await load<typeof import("./protecaoCotacao")>(), exigirCotacaoAtiva: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {
+  from: () => {
+    const chain: any = { select: () => chain, eq: () => chain, in: () => chain, order: () => chain, limit: () => chain,
+      maybeSingle: async () => ({ data: mocks.existing }) };
+    return chain;
+  },
+  rpc: async (name: string, p: any) => {
+    mocks.rpc(name, p);
+    return { data: { ...mocks.saved, gravado: true, atualizado: p._atualizado, versao: 1 + (p._atualizado ? 1 : 0) }, error: null };
+  }
+} }));
 
 const items = [{ produto: "Arroz", embalagem: "UN", quantidade: 1, preco: 5, total: 5 }];
 const original = "2026-12-16T13:00:00.000Z";
@@ -30,8 +32,9 @@ describe("emissão original do pedido", () => {
       items: mudou ? [{ ...items[0], quantidade: 2, total: 10 }] : items });
     expect(result?.createdAt).toBe(original);
     expect(result?.atualizado).toBe(mudou);
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ enviado_at: reenvio }));
-    expect(mocks.update.mock.calls[0][0]).not.toHaveProperty("created_at");
+    expect(mocks.rpc).toHaveBeenCalledWith("enviar_pedido", expect.objectContaining({ _base_enviado_at: original, _atualizado: mudou }));
+    expect(mocks.rpc.mock.calls[0][1]).not.toHaveProperty("created_at");
+    expect(mocks.rpc.mock.calls[0][1]).not.toHaveProperty("enviado_at");
   });
 
   it("retorna a data de criação gravada para um pedido novo", async () => {
@@ -39,7 +42,7 @@ describe("emissão original do pedido", () => {
     mocks.saved = { id: "pedido", numero: 1072, created_at: original };
     const result = await salvarPedidoEnviado({ cotacaoId: "cotacao", fornecedorId: "fornecedor", items });
     expect(result?.createdAt).toBe(original);
-    expect(mocks.insert).toHaveBeenCalled();
-    expect(mocks.insert.mock.calls[0][0]).not.toHaveProperty("created_at");
+    expect(mocks.rpc).toHaveBeenCalledWith("enviar_pedido", expect.objectContaining({ _pedido_id: null }));
+    expect(mocks.rpc.mock.calls[0][1]).not.toHaveProperty("created_at");
   });
 });

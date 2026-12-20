@@ -41,7 +41,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   orders: SupplierOrder[];
   cotacaoId: string | null;
-  onSendOrder: (fornecedor: Fornecedor) => void;
+  onSendOrder: (fornecedor: Fornecedor) => Promise<boolean>;
   onConclude?: () => void;
 }
 
@@ -113,11 +113,14 @@ const SendOrdersModal = ({
   const totalPedidos = orders.reduce((sum, order) => sum + order.total, 0);
   const skippedCount = orders.filter((o) => skipped[o.fornecedor.id]).length;
 
+  const [enviando, setEnviando] = useState(false);
   const handleSend = async (o: SupplierOrder) => {
-    onSendOrder(o.fornecedor); // open WhatsApp first (don't block UX)
-    if (!cotacaoId) return;
+    if (!cotacaoId || enviando) return;
+    setEnviando(true);
     const acao = acaoParaEnvio(statusMap[o.fornecedor.id]);
     try {
+      // Só avança a fila se o pedido foi gravado e o WhatsApp realmente abriu.
+      if (!await onSendOrder(o.fornecedor)) return;
       await registrarEnvio({
         cotacaoId,
         fornecedorId: o.fornecedor.id,
@@ -129,7 +132,7 @@ const SendOrdersModal = ({
       await qc.invalidateQueries({ queryKey: ["historico-envios", cotacaoId, o.fornecedor.id] });
     } catch (e: any) {
       toast.error("Não foi possível registrar o envio: " + (e?.message ?? "erro"));
-    }
+    } finally { setEnviando(false); }
   };
 
   const skip = (id: string) => setSkipped((p) => ({ ...p, [id]: true }));
@@ -243,7 +246,7 @@ const SendOrdersModal = ({
                         <Button
                           size="sm"
                           className="h-9 min-w-0 flex-1 gap-1.5 bg-[hsl(var(--success))] px-3 text-xs text-[hsl(var(--success-foreground))] hover:bg-[hsl(var(--success)/0.9)]"
-                          onClick={() => handleSend(o)}
+                          disabled={enviando} onClick={() => handleSend(o)}
                         >
                           <Smartphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Enviar
                         </Button>
@@ -253,6 +256,7 @@ const SendOrdersModal = ({
                           size="sm"
                           variant="outline"
                           className="h-9 min-w-0 flex-1 gap-1.5 px-3 text-xs"
+                          disabled={enviando}
                           onClick={() => {
                             if (isSkipped) unskip(o.fornecedor.id);
                             handleSend(o);

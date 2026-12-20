@@ -9,6 +9,7 @@ import { withAssetVersion } from "@/lib/assetVersion";
 import { avaliarPreco, type ReferenciaFonte } from "@/lib/avaliarPreco";
 import { PRECO_FALLBACK_MIN, DEBOUNCE_AVALIACAO_MS } from "@/lib/precoReferencia";
 import OnboardingFornecedorCard from "@/components/fornecedor/OnboardingFornecedorCard";
+import { mensagemErroFuncao } from "@/lib/functionError";
 
 interface ProdutoItem {
   cotacao_produto_id: string;
@@ -63,9 +64,25 @@ const FornecedorCotacaoPage = () => {
     return () => clearInterval(i);
   }, [screen, prazoIso]);
 
-  // Realtime on cotacoes is no longer available to anon clients after the
-  // anon SELECT policy was removed for security reasons. Prazo updates are
-  // detected via the per-minute tick above (loadData is also re-run on focus).
+  // O fornecedor não pode assinar mudanças privadas. Revalida pelo seu link,
+  // sem apagar os preços digitados, ao voltar do WhatsApp ou do segundo plano.
+  const verificarAtiva = async () => {
+    const { data, error } = await supabase.rpc("get_cotacao_status_for_supplier", { _token: token!, _loja_id: lojaParam || null });
+    if (error) throw error;
+    const atual = data?.[0];
+    if (!atual || atual.cotacao_id !== cotacaoId || atual.status !== "ativa") { setScreen("closed"); return false; }
+    if (atual.prazo_resposta && new Date(atual.prazo_resposta).getTime() <= Date.now()) { setScreen("expired"); return false; }
+    setPrazoIso(atual.prazo_resposta || null);
+    return true;
+  };
+  useEffect(() => {
+    if (screen !== "ready" || !cotacaoId) return;
+    const conferir = () => { void verificarAtiva().catch(() => {}); };
+    const visivel = () => { if (document.visibilityState === "visible") conferir(); };
+    window.addEventListener("focus", conferir);
+    document.addEventListener("visibilitychange", visivel);
+    return () => { window.removeEventListener("focus", conferir); document.removeEventListener("visibilitychange", visivel); };
+  }, [screen, cotacaoId, token, lojaParam]);
 
   useEffect(() => {
     if (!token) return;
@@ -229,6 +246,7 @@ const FornecedorCotacaoPage = () => {
   const handleSend = async () => {
     setSending(true);
     try {
+      if (!await verificarAtiva()) return;
       const priceEntries = Object.entries(prices)
         .filter(([, val]) => val.trim())
         .map(([cpId, val]) => ({
@@ -248,20 +266,21 @@ const FornecedorCotacaoPage = () => {
       });
 
       if (error || data?.error) {
-        throw new Error(data?.error || error?.message || "Erro ao enviar");
+        throw new Error(data?.error || await mensagemErroFuncao(error, "Não foi possível enviar os preços. Tente novamente."));
       }
 
       setScreen("sent");
       toast.success("Preços enviados com sucesso!");
     } catch (e: any) {
-      toast.error("Erro ao enviar: " + e.message);
-    }
-    setSending(false);
+      if (/finalizada|não está mais ativa|não está mais aceitando|cotação não está mais ativa/i.test(e.message)) setScreen("closed");
+      toast.error(e.message);
+    } finally { setSending(false); }
   };
 
   const handleNoItems = async () => {
     setSending(true);
     try {
+      if (!await verificarAtiva()) return;
       const priceEntries = produtos.map((p) => ({
         cotacao_produto_id: p.cotacao_produto_id,
         preco: 0,
@@ -272,15 +291,15 @@ const FornecedorCotacaoPage = () => {
       });
 
       if (error || data?.error) {
-        throw new Error(data?.error || error?.message || "Erro ao enviar");
+        throw new Error(data?.error || await mensagemErroFuncao(error, "Não foi possível enviar a resposta. Tente novamente."));
       }
 
       setScreen("sent");
       toast.success("Resposta enviada! Obrigado.");
     } catch (e: any) {
-      toast.error("Erro ao enviar: " + e.message);
-    }
-    setSending(false);
+      if (/finalizada|não está mais ativa|não está mais aceitando|cotação não está mais ativa/i.test(e.message)) setScreen("closed");
+      toast.error(e.message);
+    } finally { setSending(false); }
   };
 
   // ============ Shared shells ============

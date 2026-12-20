@@ -6,6 +6,8 @@ import AnalisePage from "./AnalisePage";
 import { salvarFechamento, carregarFechamento } from "@/lib/ajustesPedidos";
 
 const mocks = vi.hoisted(() => ({ salvar: vi.fn(), update: vi.fn(), insert: vi.fn(), insertError: null as null | { message: string }, del: vi.fn(), dados: {} as Record<string, any[]> }));
+vi.mock("@/hooks/useProtecaoCotacao", () => ({ useProtecaoCotacao: vi.fn() }));
+vi.mock("@/lib/protecaoCotacao", async (load) => ({ ...await load<typeof import("@/lib/protecaoCotacao")>(), exigirCotacaoAtiva: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "user-test", email: "teste@example.com" } }) }));
 vi.mock("@/hooks/useLojaAtiva", () => ({ useLojaAtiva: () => ({ lojaAtiva: { id: "loja-test", nome: "Loja Teste" } }) }));
 vi.mock("@/components/FeatureGate", () => ({ useFeatureCheck: () => ({ checkPlan: () => true, showPlanos: false, setShowPlanos: vi.fn() }) }));

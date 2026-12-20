@@ -34,6 +34,8 @@ import { formatNomeLoja } from "@/lib/masks";
 import { salvarPedidoEnviado, cabecalhoAtualizado } from "@/lib/pedidoItens";
 import { buildMensagemPedido } from "@/lib/mensagemPedido";
 import { textoBotaoEnvioCotacao } from "@/lib/cotacaoReaberta";
+import { exigirCotacaoAtiva, cotacaoFoiEncerrada, MENSAGEM_COTACAO_ENCERRADA } from "@/lib/protecaoCotacao";
+import { useProtecaoCotacao } from "@/hooks/useProtecaoCotacao";
 
 type Fornecedor = Tables<"fornecedores">;
 
@@ -96,6 +98,18 @@ const AnalisePage = () => {
       return data;
     },
   });
+
+  const avisarEncerramento = () => {
+    setSendQueueOpen(false);
+    toast.info(MENSAGEM_COTACAO_ENCERRADA);
+    void queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });
+    void queryClient.invalidateQueries({ queryKey: ["pedidos"] });
+  };
+  useProtecaoCotacao(cotacaoAtiva?.id, avisarEncerramento);
+  const erroAoEnviar = (e: any) => {
+    if (cotacaoFoiEncerrada(e)) avisarEncerramento();
+    else toast.error(e?.message || "Não foi possível salvar o pedido. Tente novamente antes de enviar.");
+  };
 
   const { data: allFornecedores = [] } = useQuery({
     queryKey: ["fornecedores"],
@@ -220,6 +234,7 @@ const AnalisePage = () => {
     setRemanejarGap(null);
     setGapResolutions({});
     setOrdersOpen(false);
+    setSendQueueOpen(false);
     setProgressValue(0);
   }, [cotacaoAtiva?.id]);
 
@@ -334,6 +349,7 @@ const AnalisePage = () => {
 
     setApplyingScenario(true);
     try {
+      await exigirCotacaoAtiva(cotacaoAtiva.id);
       for (const sf of scenario.fornecedores) {
         const fId = sf.fornecedorId;
         const { data: existing } = await supabase.from("pedidos").select("id, status").eq("cotacao_id", cotacaoAtiva.id).eq("fornecedor_id", fId).limit(1).maybeSingle();
@@ -345,7 +361,8 @@ const AnalisePage = () => {
           const jaDespachado = existing.status && existing.status !== "rascunho";
           if (jaDespachado) continue;
           const patch: Record<string, any> = { total: sf.total, status: "rascunho" };
-          await supabase.from("pedidos").update(patch).eq("id", existing.id);
+          const { error } = await supabase.from("pedidos").update(patch).eq("id", existing.id);
+          if (error) throw error;
         } else {
           const { error } = await supabase.from("pedidos").insert({ cotacao_id: cotacaoAtiva.id, fornecedor_id: fId, total: sf.total, created_by: user.id, loja_id: lojaAtiva?.id || null, status: "rascunho" as any });
         if (error) throw error;
@@ -365,7 +382,8 @@ const AnalisePage = () => {
         document.getElementById("pedidos-section")?.scrollIntoView({ behavior: "smooth" });
       }, 100);
     } catch (e: any) {
-      toast.error(e.message || "Erro ao aplicar cenário");
+      if (cotacaoFoiEncerrada(e)) avisarEncerramento();
+      else toast.error(e.message || "Erro ao aplicar cenário");
     } finally {
       setApplyingScenario(false);
     }
@@ -393,19 +411,21 @@ const AnalisePage = () => {
 
   const sendWhatsApp = async (f: Fornecedor) => {
     const items = getSupplierItems(f.id);
-    if (!items.length) { toast.error("Nenhum item para " + f.nome); return; }
+    if (!items.length) { toast.error("Nenhum item para " + f.nome); return false; }
     let pedidoNumero: number | null = null;
     let emissao: Date | undefined;
     let atualizado = false;
     try {
       const pedido = await salvarPedido(f, items);
-      if (!pedido) return;
+      if (!pedido) return false;
       emissao = pedido.createdAt ? new Date(pedido.createdAt) : undefined;
       pedidoNumero = pedido.numero;
       atualizado = pedido.atualizado;
-    } catch (e) { console.error(e); toast.error("Não foi possível salvar o pedido. Tente novamente antes de enviar."); return; }
+    } catch (e) { erroAoEnviar(e); return false; }
     const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, atualizado, emissao });
-    window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
+    const abriu = !!window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
+    if (!abriu) toast.error("Não foi possível abrir o WhatsApp. Permita a abertura de novas janelas e tente novamente.");
+    return abriu;
   };
 
   const sendWhatsAppAi = async (f: Fornecedor) => {
@@ -419,15 +439,16 @@ const AnalisePage = () => {
       if (!pedido) { setWhatsappAiLoading(null); return; }
       atualizado = pedido.atualizado;
       pedidoNumero = pedido.numero;
-    } catch (e) { console.error(e); setWhatsappAiLoading(null); toast.error("Não foi possível salvar o pedido. Tente novamente antes de enviar."); return; }
+    } catch (e) { setWhatsappAiLoading(null); erroAoEnviar(e); return; }
     try {
       const resp = await supabase.functions.invoke("ai-automacao", {
         body: { type: "whatsapp-message", fornecedor_id: f.id, cotacao_id: cotacaoAtiva?.id, loja_id: lojaAtiva?.id, items: items.map((it) => ({ ...it, preco: formatNumber(it.preco), total: it.total.toFixed(2) })) },
       });
       if (resp.error) throw new Error(resp.error.message);
+      await exigirCotacaoAtiva(cotacaoAtiva!.id);
       const msg = (atualizado ? cabecalhoAtualizado(pedidoNumero) + "\n" : "") + (resp.data?.message || "");
       window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
-    } catch (e: any) { toast.error(e.message || "Erro ao gerar mensagem IA"); }
+    } catch (e: any) { erroAoEnviar(e); }
     setWhatsappAiLoading(null);
   };
 
@@ -472,12 +493,14 @@ const AnalisePage = () => {
     if (fornecedoresComPedidoEnviado.has(gap.fornecedorId)) return;
     setApplyingGap(gap.fornecedorId);
     try {
+      await exigirCotacaoAtiva(cotacaoAtiva.id);
       for (const item of gap.ajuste.itens) {
         if (item.qtdExtra <= 0) continue;
-        await supabase
+        const { error } = await supabase
           .from("cotacao_produtos")
           .update({ quantidade: item.qtdSugerida })
           .eq("id", item.cpId);
+        if (error) throw error;
       }
       queryClient.invalidateQueries({ queryKey: ["cotacao-produtos"] });
       queryClient.invalidateQueries({ queryKey: ["precos"] });
@@ -507,6 +530,7 @@ const AnalisePage = () => {
   // Pedido já enviado nunca é alterado aqui: só muda quando for reenviado.
   const sincronizarRascunhos = async (novo: Scenario, fornecedorIds: string[], exigirRascunho = false) => {
     if (!cotacaoAtiva?.id || !user?.id) return;
+    await exigirCotacaoAtiva(cotacaoAtiva.id);
     const { data: existentes, error } = await supabase.from("pedidos").select("id, fornecedor_id, status").eq("cotacao_id", cotacaoAtiva.id);
     if (error) throw error;
     if (!existentes?.length) return; // estratégia ainda não aplicada: nada a ajustar

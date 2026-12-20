@@ -204,3 +204,12 @@
 - [x] Alinhar indicadores e priorizar pedidos, com itens completos e referências recolhidas.
 - [x] Refinar cabeçalho, colunas, totais, paginação e peso do PDF individual (90–96 KB nos três casos simulados).
 - [x] Validar cotações pequenas, grandes e antigas, celular/computador, claro/escuro e PDFs renderizados, sem publicar (8 cenários, 60 produtos e 3 páginas).
+
+
+## Proteção da compra finalizada
+- [x] Preparar scripts aditivos de pedidos, preços e quantidades, com reversão e exceção restrita para a versão publicada.
+- [x] Testar no banco isolado: concorrência, conteúdo com mesmo total, reabertura, recebimento, isolamento e exclusão inteira.
+- [x] Proteger o aplicativo, revalidar ao voltar ao foco e não registrar a fila antes da passagem ao WhatsApp.
+- [x] Verificar no navegador celular/computador, claro/escuro, sem mensagens ou dados reais (17 cenários e 14 regressões do Histórico, totais e exportações).
+- [ ] Ativação no Lovable Cloud e publicação: aguardam autorização separada; nada foi aplicado/publicado.
+- [ ] Retirar exceção temporária: depende da ativação e confirmação de atualização dos aparelhos.
