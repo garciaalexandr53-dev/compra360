@@ -1558,7 +1558,7 @@ const HistoricoPage = () => {
                               {gruposEnviados.length > 0 ? (
                                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                                   {gruposEnviados.map((g, gi) => (
-                                    <PedidoFornecedorCard key={`${g.fornecedor}-${gi}`} grupo={g} />
+                                    <PedidoFornecedorCard key={`${g.fornecedor}-${gi}`} grupo={g} inicialmenteExpandido={gruposEnviados.length === 1} />
                                   ))}
                                 </div>
                               ) : (

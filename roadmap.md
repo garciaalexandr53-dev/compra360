@@ -1,5 +1,9 @@
 # Roadmap
 
+## Cartões expansíveis no Histórico
+- [x] Tornar cada pedido por fornecedor independente, com resumo sempre visível e produtos preservados.
+- [x] Validar um/múltiplos fornecedores, compras pequenas/grandes e temas no celular/computador, sem publicar (seis cenários em 320/411/1280 px, 60 produtos; 804 testes aprovados e 6 ignorados).
+
 ## Progresso do ciclo de compras
 - [x] Conferir o significado das quatro etapas sem alterar as condições do Painel.
 - [x] Exibir rótulos em telas pequenas e diferenciar etapas concluídas, atual e pendentes.

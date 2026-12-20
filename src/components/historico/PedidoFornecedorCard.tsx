@@ -1,10 +1,13 @@
 import { formatBRL } from "@/lib/format";
 import type { ExportPedidoForn } from "@/lib/historicoExports";
 import { cn } from "@/lib/utils";
+import { ChevronDown } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 type PedidoFornecedorCardProps = {
   grupo: ExportPedidoForn & { numero?: number };
   referencia?: boolean;
+  inicialmenteExpandido?: boolean;
 };
 
 function unidades(quantidade: number, fator: number) {
@@ -12,32 +15,47 @@ function unidades(quantidade: number, fator: number) {
   return `${total} ${total === 1 ? "unidade" : "unidades"}`;
 }
 
-export default function PedidoFornecedorCard({ grupo: g, referencia = false }: PedidoFornecedorCardProps) {
+export default function PedidoFornecedorCard({ grupo: g, referencia = false, inicialmenteExpandido = true }: PedidoFornecedorCardProps) {
+  const cabecalho = (
+    <>
+      <div className="min-w-0 flex-1 text-left">
+        <h4 className="break-words text-sm font-bold text-foreground">{g.fornecedor}</h4>
+        <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+          {!referencia && g.numero ? `Pedido #${g.numero} · ` : ""}
+          {g.itensEstimados
+            ? "Valor registrado no pedido; itens não registrados"
+            : `${g.itens.length} ${g.itens.length === 1 ? "item" : "itens"}`}
+        </p>
+      </div>
+      <div className={cn(
+        "shrink-0 whitespace-nowrap font-mono text-sm font-bold",
+        referencia ? "text-muted-foreground" : "text-primary",
+      )}>
+        {formatBRL(g.total)}
+      </div>
+      {!referencia && <ChevronDown aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />}
+    </>
+  );
   return (
+    <Collapsible defaultOpen={referencia || inicialmenteExpandido} asChild>
     <article
       className={cn(
-        "min-w-0 rounded-lg border bg-background p-3",
+        "min-w-0 self-start rounded-lg border bg-background",
         referencia && "border-dashed",
       )}
       data-testid={referencia ? "referencia-fornecedor" : "pedido-fornecedor"}
     >
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h4 className="break-words text-sm font-bold text-foreground">{g.fornecedor}</h4>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-            {!referencia && g.numero ? `Pedido #${g.numero} · ` : ""}
-            {g.itensEstimados
-              ? "Valor registrado no pedido; itens não registrados"
-              : `${g.itens.length} ${g.itens.length === 1 ? "item" : "itens"}`}
-          </p>
-        </div>
-        <div className={cn(
-          "shrink-0 whitespace-nowrap font-mono text-sm font-bold",
-          referencia ? "text-muted-foreground" : "text-primary",
-        )}>
-          {formatBRL(g.total)}
-        </div>
-      </div>
+      {referencia ? (
+        <div className="flex items-start justify-between gap-3 p-3">{cabecalho}</div>
+      ) : (
+        <CollapsibleTrigger asChild>
+          <button type="button" className="group flex w-full items-start justify-between gap-2 rounded-lg p-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+            {cabecalho}
+          </button>
+        </CollapsibleTrigger>
+      )}
+      <CollapsibleContent>
+      <div className="px-3 pb-3">
 
       {g.itensEstimados && (
         <p className="mb-3 rounded-md bg-muted/50 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
@@ -115,6 +133,9 @@ export default function PedidoFornecedorCard({ grupo: g, referencia = false }: P
           </div>
         </>
       )}
+      </div>
+      </CollapsibleContent>
     </article>
+    </Collapsible>
   );
 }
