@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 export type ResultadoFinalizacao =
-  /** A cotação foi finalizada agora, junto com a marcação dos pedidos (quando pedida). */
+  /** A cotação foi finalizada agora. */
   | { situacao: "finalizada"; finalizadaAt: string; pedidosMarcados: number; economiaRegistrada: boolean }
   /** Tentativa repetida: a cotação já não estava ativa; nada foi alterado. */
   | { situacao: "ja-encerrada"; status: string }
@@ -16,21 +16,20 @@ export const compraEncerrada = (r: ResultadoFinalizacao) =>
   r.situacao === "finalizada" || (r.situacao === "ja-encerrada" && r.status === "finalizada");
 
 /**
- * Conclusão transacional da cotação: marca os pedidos autorizados (só quando pedido) e finaliza,
- * tudo de uma vez no banco; o registro da economia nasce nessa mesma operação.
+ * Conclusão transacional da cotação: finaliza no banco e o registro da economia nasce nessa
+ * mesma operação. Nenhum rascunho é marcado como enviado aqui: um pedido só fica enviado pelo
+ * envio concluído (salvarPedidoEnviado), então tentativa em que o WhatsApp não abriu nunca entra
+ * na compra, mesmo que o fornecedor tenha um envio anterior registrado.
  * Nunca lança: falha de rede, de permissão ou do banco volta como "falha", sem nada alterado.
  * Sem registro de economia (economiaRegistrada = false) a compra segue finalizada e o valor
  * é apresentado como calculado na hora.
  */
-export async function finalizarCotacao(
-  cotacaoId: string,
-  opcoes: { marcarPedidosEnviados?: boolean } = {},
-): Promise<ResultadoFinalizacao> {
+export async function finalizarCotacao(cotacaoId: string): Promise<ResultadoFinalizacao> {
   try {
     const { data, error } = await supabase.rpc("finalizar_cotacao", {
       _cotacao_id: cotacaoId,
       _nome: nomeCotacaoFinalizada(),
-      _marcar_pedidos_enviados: !!opcoes.marcarPedidosEnviados,
+      _marcar_pedidos_enviados: false,
     });
     if (error) {
       console.warn("finalizar_cotacao:", error.message);

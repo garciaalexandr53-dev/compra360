@@ -15,6 +15,7 @@ cd "$AQUI"
 if [ "${1:-}" = "montar" ]; then exit 0; fi
 LOG=$(mktemp /tmp/trava-sql.XXXXXX)
 L -f testes.sql >"$LOG" 2>&1
+L -f testes_envio.sql >>"$LOG" 2>&1
 L -f testes_pausa.sql >>"$LOG" 2>&1
 cat "$LOG" | filtrar
 if rg -q 'FALHOU|ERROR:' "$LOG"; then exit 1; fi

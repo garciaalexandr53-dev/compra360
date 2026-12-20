@@ -150,11 +150,15 @@ const PedidosPage = () => {
   const createPedidoMutation = useMutation({
     mutationFn: async ({ fornecedor, items }: { fornecedor: Fornecedor; items: OrderItem[] }) => {
       if (!cotacaoAtiva) throw new Error("Sem cotação ativa");
-      const r = await salvarPedidoEnviado({
+      // O pedido só é registrado como enviado depois de o WhatsApp abrir.
+      return salvarPedidoEnviado({
         cotacaoId: cotacaoAtiva.id, fornecedorId: fornecedor.id, fornecedorNome: fornecedor.nome,
         items, pagamento: fornecedor.prazo_pagamento, userId: user?.id, lojaId: lojaAtiva?.id || null,
+        abrirWhatsApp: (p) => {
+          const msg = buildMensagemPedido({ fornecedor, loja: lojaAtiva, items, pedidoNumero: p.numero, atualizado: p.atualizado, emissao: p.createdAt ? new Date(p.createdAt) : undefined });
+          return !!window.open(buildWhatsAppUrl(fornecedor.telefone, msg), "_blank");
+        },
       });
-      return r;
     },
   });
 
@@ -162,21 +166,13 @@ const PedidosPage = () => {
     const items = orders[f.id] || [];
     if (!items.length) { toast.error("Nenhum item para " + f.nome); return; }
 
-    // Create pedido record
-    let pedidoNumero: number | null = null;
-    let emissao: Date | undefined;
     try {
-      const pedido = await createPedidoMutation.mutateAsync({ fornecedor: f, items });
-      if (!pedido) return;
-      emissao = pedido.createdAt ? new Date(pedido.createdAt) : undefined;
-      pedidoNumero = pedido.numero || null;
+      await createPedidoMutation.mutateAsync({ fornecedor: f, items });
+    } catch (e: any) {
+      toast.error(e?.message || "Não foi possível enviar o pedido. Tente novamente.");
+    } finally {
       queryClient.invalidateQueries({ queryKey: ["pedidos"] });
-    } catch (e) {
-      console.error("Failed to create pedido record", e);
     }
-
-    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, emissao });
-    window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
   };
 
   const openReceipt = async (f: Fornecedor) => {

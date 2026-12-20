@@ -51,7 +51,7 @@ function abrir(status = "rascunho", opcoes: { reaberta?: boolean; aplicada?: boo
 }
 
 describe("ajuste na tela real de Pedidos Prontos", () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.insertError = null; mocks.salvar.mockResolvedValue({ numero: 1, atualizado: false }); vi.spyOn(window, "open").mockImplementation(() => null); });
+  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.insertError = null; mocks.salvar.mockImplementation(async (p: any) => { const r = { numero: 1, atualizado: false }; await p.abrirWhatsApp(r); return r; }); vi.spyOn(window, "open").mockImplementation(() => null); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
   it("aplicar preserva geração, seleção, invalidação e expansão sem despachar pedidos", async () => {
     const scroll = vi.fn();
@@ -88,7 +88,7 @@ describe("ajuste na tela real de Pedidos Prontos", () => {
     expect(window.open).not.toHaveBeenCalled();
   });
   it("envia a atualização com a emissão original, não com a data atual", async () => {
-    mocks.salvar.mockResolvedValue({ numero: 1072, atualizado: true, createdAt: "2026-12-16T13:00:00.000Z" });
+    mocks.salvar.mockImplementation(async (p: any) => { const r = { numero: 1072, atualizado: true, createdAt: "2026-12-16T13:00:00.000Z" }; await p.abrirWhatsApp(r); return r; });
     abrir();
     fireEvent.click(screen.getByRole("button", { name: "Enviar pedido para Atacado A" }));
     await waitFor(() => expect(window.open).toHaveBeenCalled());

@@ -211,5 +211,8 @@
 - [x] Testar no banco isolado: concorrência, conteúdo com mesmo total, reabertura, recebimento, isolamento e exclusão inteira.
 - [x] Proteger o aplicativo, revalidar ao voltar ao foco e não registrar a fila antes da passagem ao WhatsApp.
 - [x] Verificar no navegador celular/computador, claro/escuro, sem mensagens ou dados reais (17 cenários e 14 regressões do Histórico, totais e exportações).
+- [x] Envio em duas etapas: pedido só fica enviado após o WhatsApp abrir; falha mantém rascunho (ou o pedido anterior) e a conclusão não promove rascunhos.
+- [x] Religação da proteção com conferência da economia congelada e travas (banco isolado: 106 verificações, concorrência sem impasses; navegador: 9 cenários).
+- [ ] Validação final antes da publicação: suíte completa, concorrência geral, Histórico e revisão de `scripts/etapa-b/navegador/fluxos.py` (conclusão sem marcação de rascunhos).
 - [ ] Ativação no Lovable Cloud e publicação: aguardam autorização separada; nada foi aplicado/publicado.
 - [ ] Retirar exceção temporária: depende da ativação e confirmação de atualização dos aparelhos.

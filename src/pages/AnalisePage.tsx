@@ -31,7 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { compararEstrategia, textoComparacaoEstrategia } from "@/lib/comparacaoEstrategias";
 import PainelMovimentacoes from "@/components/analise/PainelMovimentacoes";
 import { formatNomeLoja } from "@/lib/masks";
-import { salvarPedidoEnviado, cabecalhoAtualizado } from "@/lib/pedidoItens";
+import { salvarPedidoEnviado, cabecalhoAtualizado, type PedidoSalvo } from "@/lib/pedidoItens";
 import { buildMensagemPedido } from "@/lib/mensagemPedido";
 import { textoBotaoEnvioCotacao } from "@/lib/cotacaoReaberta";
 import { exigirCotacaoAtiva, cotacaoFoiEncerrada, MENSAGEM_COTACAO_ENCERRADA } from "@/lib/protecaoCotacao";
@@ -399,55 +399,44 @@ const AnalisePage = () => {
   };
 
   // ---- WhatsApp send ----
-  const salvarPedido = async (f: Fornecedor, items: OrderItem[]) => {
+  // O pedido só é registrado como enviado depois de abrirWhatsApp devolver true.
+  const salvarPedido = async (f: Fornecedor, items: OrderItem[], abrirWhatsApp: (pedido: PedidoSalvo) => boolean | Promise<boolean>) => {
     if (!cotacaoAtiva) throw new Error("Sem cotação ativa");
-    const r = await salvarPedidoEnviado({
-      cotacaoId: cotacaoAtiva.id, fornecedorId: f.id, fornecedorNome: f.nome,
-      items, pagamento: f.prazo_pagamento, userId: user?.id, lojaId: lojaAtiva?.id || null,
-    });
-    queryClient.invalidateQueries({ queryKey: ["pedidos"] });
-    return r;
+    try {
+      return await salvarPedidoEnviado({
+        cotacaoId: cotacaoAtiva.id, fornecedorId: f.id, fornecedorNome: f.nome,
+        items, pagamento: f.prazo_pagamento, userId: user?.id, lojaId: lojaAtiva?.id || null, abrirWhatsApp,
+      });
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["pedidos"] });
+    }
   };
 
   const sendWhatsApp = async (f: Fornecedor) => {
     const items = getSupplierItems(f.id);
     if (!items.length) { toast.error("Nenhum item para " + f.nome); return false; }
-    let pedidoNumero: number | null = null;
-    let emissao: Date | undefined;
-    let atualizado = false;
     try {
-      const pedido = await salvarPedido(f, items);
-      if (!pedido) return false;
-      emissao = pedido.createdAt ? new Date(pedido.createdAt) : undefined;
-      pedidoNumero = pedido.numero;
-      atualizado = pedido.atualizado;
+      const pedido = await salvarPedido(f, items, (p) => {
+        const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero: p.numero, atualizado: p.atualizado, emissao: p.createdAt ? new Date(p.createdAt) : undefined });
+        return !!window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
+      });
+      return !!pedido;
     } catch (e) { erroAoEnviar(e); return false; }
-    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, atualizado, emissao });
-    const abriu = !!window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
-    if (!abriu) toast.error("Não foi possível abrir o WhatsApp. Permita a abertura de novas janelas e tente novamente.");
-    return abriu;
   };
 
   const sendWhatsAppAi = async (f: Fornecedor) => {
     const items = getSupplierItems(f.id);
     if (!items.length) { toast.error("Nenhum item para " + f.nome); return; }
-    let atualizado = false;
-    let pedidoNumero: number | null = null;
     setWhatsappAiLoading(f.id);
     try {
-      const pedido = await salvarPedido(f, items);
-      if (!pedido) { setWhatsappAiLoading(null); return; }
-      atualizado = pedido.atualizado;
-      pedidoNumero = pedido.numero;
-    } catch (e) { setWhatsappAiLoading(null); erroAoEnviar(e); return; }
-    try {
-      const resp = await supabase.functions.invoke("ai-automacao", {
-        body: { type: "whatsapp-message", fornecedor_id: f.id, cotacao_id: cotacaoAtiva?.id, loja_id: lojaAtiva?.id, items: items.map((it) => ({ ...it, preco: formatNumber(it.preco), total: it.total.toFixed(2) })) },
+      await salvarPedido(f, items, async (p) => {
+        const resp = await supabase.functions.invoke("ai-automacao", {
+          body: { type: "whatsapp-message", fornecedor_id: f.id, cotacao_id: cotacaoAtiva?.id, loja_id: lojaAtiva?.id, items: items.map((it) => ({ ...it, preco: formatNumber(it.preco), total: it.total.toFixed(2) })) },
+        });
+        if (resp.error) throw new Error(resp.error.message);
+        const msg = (p.atualizado ? cabecalhoAtualizado(p.numero) + "\n" : "") + (resp.data?.message || "");
+        return !!window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
       });
-      if (resp.error) throw new Error(resp.error.message);
-      await exigirCotacaoAtiva(cotacaoAtiva!.id);
-      const msg = (atualizado ? cabecalhoAtualizado(pedidoNumero) + "\n" : "") + (resp.data?.message || "");
-      window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
     } catch (e: any) { erroAoEnviar(e); }
     setWhatsappAiLoading(null);
   };
@@ -1462,9 +1451,9 @@ const AnalisePage = () => {
 
       <SendOrdersModal open={sendQueueOpen} onOpenChange={setSendQueueOpen} cotacaoId={cotacaoAtiva?.id ?? null} orders={fornecedoresComPedido.map(o => ({ fornecedor: o.fornecedor, items: o.items, total: o.total }))} onSendOrder={(f) => sendWhatsApp(f)} onConclude={async () => {
         if (cotacaoAtiva?.id) {
-          // Conclusão transacional: os pedidos de fornecedores com envio registrado são
-          // marcados e a cotação é finalizada na mesma operação (ou nada acontece).
-          const resultado = await finalizarCotacao(cotacaoAtiva.id, { marcarPedidosEnviados: true });
+          // Conclusão transacional. Só entram na compra os pedidos cujo envio foi concluído;
+          // rascunho de tentativa em que o WhatsApp não abriu nunca é promovido aqui.
+          const resultado = await finalizarCotacao(cotacaoAtiva.id);
           if (!compraEncerrada(resultado)) {
             toast.error(resultado.situacao === "falha" ? resultado.mensagem : MENSAGEM_FALHA_FINALIZACAO);
             queryClient.invalidateQueries({ queryKey: ["cotacao-ativa"] });

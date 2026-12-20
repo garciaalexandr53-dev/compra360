@@ -12,7 +12,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   rpc: (...args: any[]) => db.rpc(...args),
 } }));
 const itens = [{ produto: "Arroz", embalagem: "UNI", fator: 1, quantidade: 1, preco: 5, total: 5 }];
-const params = { cotacaoId: "c", fornecedorId: "f", items: itens };
+const params = { cotacaoId: "c", fornecedorId: "f", items: itens, abrirWhatsApp: () => true };
 const atual = { id: "p", numero: 42, created_at: "2026-01-01T10:00:00Z", enviado_at: "2026-12-20T01:00:00Z", status: "enviado", itens: snapshotItens(itens), versao: 1 };
 beforeEach(() => { vi.restoreAllMocks(); db.cotacao = { id: "c", status: "ativa" }; db.pedido = null; db.rpc.mockReset(); db.gravacoes = 0; });
 
@@ -50,12 +50,10 @@ describe("proteção do envio", () => {
     expect(r).toMatchObject({ atualizado: true, versao: 2 });
     expect(db.rpc.mock.calls[0][1]).toMatchObject({ _total: 5, _atualizado: true, _itens_mudaram: true });
   });
-  it("conferência ocorreu entre leitura e gravação: pede confirmação e respeita a recusa", async () => {
+  it("conferência ocorreu enquanto o WhatsApp abria: o pedido conferido não é sobrescrito", async () => {
     db.pedido = atual;
     db.rpc.mockResolvedValueOnce({ data: { gravado: false, motivo: "pedido_alterado", atual: { ...atual, status: "recebido" } } });
-    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(false);
-    expect(await salvarPedidoEnviado({ ...params, items: [{ ...itens[0], quantidade: 2, total: 10 }] })).toBeNull();
-    expect(confirmar).toHaveBeenCalledTimes(1);
+    await expect(salvarPedidoEnviado({ ...params, items: [{ ...itens[0], quantidade: 2, total: 10 }] })).rejects.toThrow("alterado em outro aparelho");
     expect(db.rpc).toHaveBeenCalledTimes(1);
   });
   it("mudança de pedido conferido cancelada antes da gravação", async () => {
@@ -65,8 +63,10 @@ describe("proteção do envio", () => {
     expect(db.rpc).not.toHaveBeenCalled();
   });
   it("concorrência persistente para com aviso, sem tentativas ilimitadas", async () => {
-    db.rpc.mockResolvedValue({ data: { gravado: false, motivo: "pedido_alterado", atual } });
-    await expect(salvarPedidoEnviado(params)).rejects.toThrow("outro aparelho");
+    db.rpc.mockResolvedValue({ data: { gravado: false, motivo: "pedido_alterado", atual: { ...atual, status: "rascunho", enviado_at: null } } });
+    const abrirWhatsApp = vi.fn(() => true);
+    await expect(salvarPedidoEnviado({ ...params, abrirWhatsApp })).rejects.toThrow("outro aparelho");
     expect(db.rpc).toHaveBeenCalledTimes(3);
+    expect(abrirWhatsApp).not.toHaveBeenCalled();
   });
 });

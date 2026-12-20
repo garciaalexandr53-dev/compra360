@@ -12,6 +12,14 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   },
   rpc: async (_name: string, p: any) => {
     const anterior = db.pedido;
+    if (p._preparar) {
+      // Preparação: só reserva o número em rascunho; pedido já enviado não é tocado.
+      if (!anterior || anterior.status === "rascunho") {
+        db.pedido = { id: "p1", numero: 2001, created_at: "2026-12-16T13:00:00.000Z", versao: 1, ...anterior,
+          itens: p._itens, condicoes: p._condicoes, total: p._total, status: "rascunho", enviado_at: null };
+      }
+      return { data: { ...db.pedido, gravado: false, preparado: true }, error: null };
+    }
     db.pedido = { id: "p1", numero: 2001, created_at: "2026-12-16T13:00:00.000Z", ...anterior,
       itens: p._itens, condicoes: p._condicoes, total: p._total,
       versao: (anterior?.versao || 1) + (p._atualizado ? 1 : 0),
@@ -25,7 +33,7 @@ const arroz = { produto: "Arroz Tio João 5kg", embalagem: "FD", fator: 6, quant
 const feijao = { produto: "Feijão Carioca 1kg", embalagem: "FD", fator: 10, quantidade: 1, preco: 7.5, total: 75 };
 const oleo = { produto: "Óleo de Soja 900ml", embalagem: "CX", fator: 20, quantidade: 1, preco: 6.2, total: 124 };
 const enviar = (items: any[], pagamento: string | null = "21 dias") =>
-  salvarPedidoEnviado({ cotacaoId: "c1", fornecedorId: "f1", items, pagamento });
+  salvarPedidoEnviado({ cotacaoId: "c1", fornecedorId: "f1", items, pagamento, abrirWhatsApp: () => true });
 
 /** Como o banco devolve o JSON: campos reordenados e, aqui, itens em outra ordem. */
 const comoOBancoDevolve = (itens: any[]) =>

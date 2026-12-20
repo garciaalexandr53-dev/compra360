@@ -16,11 +16,11 @@ describe("conclusão transacional da cotação", () => {
     expect(compraEncerrada(r)).toBe(true);
   });
 
-  it("só pede a marcação dos pedidos quando a tela autoriza (Concluir compra)", async () => {
-    rpc.mockResolvedValue({ data: { finalizada: true, finalizada_at: "x", pedidos_marcados: 2, economia_registrada: true }, error: null });
-    const r = await finalizarCotacao("c1", { marcarPedidosEnviados: true });
-    expect(rpc.mock.calls[0][1]._marcar_pedidos_enviados).toBe(true);
-    expect(r).toMatchObject({ situacao: "finalizada", pedidosMarcados: 2 });
+  it("nunca pede a marcação de rascunhos como enviados, nem a pedido da tela", async () => {
+    rpc.mockResolvedValue({ data: { finalizada: true, finalizada_at: "x", pedidos_marcados: 0, economia_registrada: true }, error: null });
+    const r = await (finalizarCotacao as any)("c1", { marcarPedidosEnviados: true });
+    expect(rpc.mock.calls[0][1]._marcar_pedidos_enviados).toBe(false);
+    expect(r).toMatchObject({ situacao: "finalizada", pedidosMarcados: 0 });
   });
 
   it("compra finalizada sem registro de economia continua sendo sucesso", async () => {

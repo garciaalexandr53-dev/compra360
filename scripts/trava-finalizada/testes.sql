@@ -191,8 +191,8 @@ select t.ok(count(*) = 1 and bool_and(vigente), 'unificação recusada: economia
 select t.ok(t.recusado(t.u1(format($$select t.unificar(%L, %L, '%s')$$, :F2, :F4, t.c('M')))), 'a mesma troca por quem não é administrador: recusada');
 
 \echo == 10. Permissões
-select t.ok(not has_function_privilege('anon', 'public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean)', 'execute')
-  and has_function_privilege('authenticated', 'public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean)', 'execute'), 'enviar_pedido: só usuários autenticados');
+select t.ok(not has_function_privilege('anon', 'public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean, boolean)', 'execute')
+  and has_function_privilege('authenticated', 'public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean, boolean)', 'execute'), 'enviar_pedido: só usuários autenticados');
 select t.ok(bool_and(not has_function_privilege(r, p.oid, 'execute')), 'funções internas da proteção: ninguém executa diretamente')
   from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) x(r)
  where p.pronamespace = 'public'::regnamespace and (p.proname like '\_trava\_finalizada%' or p.proname = '_cotacao_economia_ao_alterar_pedido');

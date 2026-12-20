@@ -11,6 +11,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   },
   rpc: async (name: string, p: any) => {
     mocks.rpc(name, p);
+    if (p._preparar) return { data: { ...mocks.saved, gravado: false, preparado: true, status: "rascunho", enviado_at: null, versao: 1 }, error: null };
     return { data: { ...mocks.saved, gravado: true, atualizado: p._atualizado, versao: 1 + (p._atualizado ? 1 : 0) }, error: null };
   }
 } }));
@@ -28,7 +29,7 @@ describe("emissão original do pedido", () => {
     mocks.existing = { id: "pedido", numero: 1072, status: "enviado", enviado_at: original,
       created_at: original, versao: 1, itens: snapshotItens(items) };
     mocks.saved = { id: "pedido", numero: 1072, created_at: original };
-    const result = await salvarPedidoEnviado({ cotacaoId: "cotacao", fornecedorId: "fornecedor",
+    const result = await salvarPedidoEnviado({ cotacaoId: "cotacao", fornecedorId: "fornecedor", abrirWhatsApp: () => true,
       items: mudou ? [{ ...items[0], quantidade: 2, total: 10 }] : items });
     expect(result?.createdAt).toBe(original);
     expect(result?.atualizado).toBe(mudou);
@@ -40,7 +41,7 @@ describe("emissão original do pedido", () => {
   it("retorna a data de criação gravada para um pedido novo", async () => {
     mocks.existing = null;
     mocks.saved = { id: "pedido", numero: 1072, created_at: original };
-    const result = await salvarPedidoEnviado({ cotacaoId: "cotacao", fornecedorId: "fornecedor", items });
+    const result = await salvarPedidoEnviado({ cotacaoId: "cotacao", fornecedorId: "fornecedor", items, abrirWhatsApp: () => true });
     expect(result?.createdAt).toBe(original);
     expect(mocks.rpc).toHaveBeenCalledWith("enviar_pedido", expect.objectContaining({ _pedido_id: null }));
     expect(mocks.rpc.mock.calls[0][1]).not.toHaveProperty("created_at");

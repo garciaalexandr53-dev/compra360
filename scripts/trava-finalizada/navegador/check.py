@@ -10,25 +10,19 @@ SHOTS=Path('/tmp/browser/protecao/screenshots')
 SHOTS.mkdir(parents=True,exist_ok=True)
 ENC='Esta compra já foi finalizada. Reabra a cotação no Painel para alterar ou reenviar pedidos.'
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from envio import preparar as preparar_envio
+
 def preparar(modo='ok'):
-    s=base(pedido_status='rascunho')
-    for cf in s.db['cotacao_fornecedores']: cf['status_envio']='pendente'
+    # Mesma simulação do envio em duas etapas (envio.py), com os modos de falha desta conferência.
+    s=preparar_envio()
     s.modo_envio=modo
+    duas_etapas=s.rpc['enviar_pedido']
     def enviar(p):
         if s.modo_envio=='falha': return (400, {'message':'Falha simulada ao salvar o pedido','code':'XX000'})
         if s.modo_envio=='encerrada': return {'gravado':False,'motivo':'cotacao_encerrada','status':'finalizada'}
-        ex=next((x for x in s.db['pedidos'] if x['fornecedor_id']==p['_fornecedor_id']),None)
-        if not ex:
-            ex={'id':P2,'numero':2,'created_at':'2026-01-01T10:00:00Z','versao':1}
-            s.db['pedidos'].append(ex)
-        ex.update(total=p['_total'],itens=p['_itens'],condicoes=p['_condicoes'],status='enviado',enviado_at=now_iso(),cotacao_id=C1,fornecedor_id=p['_fornecedor_id'])
-        return {**ex,'gravado':True,'atualizado':p['_atualizado']}
+        return duas_etapas(p)
     s.rpc['enviar_pedido']=enviar
-    def registrar(p):
-        for cf in s.db['cotacao_fornecedores']:
-            if cf['fornecedor_id']==p['_fornecedor_id']: cf['status_envio']='enviado'
-        return 'envio-teste'
-    s.rpc['registrar_envio_fornecedor']=registrar
     return s
 
 async def contexto(b,s,w,dark=False):
@@ -173,4 +167,5 @@ async def main():
             await fornecedor(b,w,True)
         await exclusao(b)
         await b.close()
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())

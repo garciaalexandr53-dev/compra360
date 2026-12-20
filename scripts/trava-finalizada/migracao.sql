@@ -192,13 +192,19 @@ end $$;
 -- O aplicativo informa o pedido que leu antes de decidir (_pedido_id, _base_status,
 -- _base_enviado_at). Se outro aparelho mexeu nesse meio-tempo, nada é gravado e a resposta
 -- devolve o pedido atual (motivo = pedido_alterado) para o aplicativo decidir de novo.
+-- Envio em duas etapas (_preparar): o aplicativo só registra o pedido como enviado depois de o
+-- WhatsApp abrir. Com _preparar = true, nada vira "enviado": sem pedido, cria o rascunho que
+-- reserva o número; com rascunho, atualiza o seu conteúdo; com pedido já enviado, não grava
+-- nada. A resposta traz preparado = true e o pedido a informar na chamada seguinte
+-- (_preparar = false), que faz o registro do envio. Se o WhatsApp não abrir, a segunda chamada
+-- não acontece: o primeiro envio continua rascunho e o pedido anterior continua intacto.
 -- Roda com as permissões de quem chama (SECURITY INVOKER): as regras de acesso existentes a
 -- cotações e pedidos continuam valendo.
 create function public.enviar_pedido(
   _cotacao_id uuid, _fornecedor_id uuid, _total numeric, _itens jsonb, _condicoes jsonb,
   _loja_id uuid default null,
   _pedido_id uuid default null, _base_status text default null, _base_enviado_at timestamptz default null,
-  _atualizado boolean default false, _itens_mudaram boolean default false
+  _atualizado boolean default false, _itens_mudaram boolean default false, _preparar boolean default false
 ) returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare c record; alvo record; g record; agora timestamptz := now(); nova_versao integer;
 begin
@@ -229,6 +235,13 @@ begin
     if _pedido_id is not null then
       return jsonb_build_object('gravado', false, 'motivo', 'pedido_alterado', 'atual', null);
     end if;
+    if _preparar then
+      insert into public.pedidos (cotacao_id, fornecedor_id, status, total, itens, condicoes, created_by, loja_id)
+      values (_cotacao_id, _fornecedor_id, 'rascunho', _total, _itens, _condicoes, (select auth.uid()), c.loja_id)
+      returning id, numero, created_at, versao, enviado_at into g;
+      return jsonb_build_object('gravado', false, 'preparado', true, 'id', g.id, 'numero', g.numero,
+        'created_at', g.created_at, 'versao', coalesce(g.versao, 1), 'status', 'rascunho', 'enviado_at', g.enviado_at);
+    end if;
     insert into public.pedidos (cotacao_id, fornecedor_id, status, total, itens, condicoes, enviado_at, created_by, loja_id)
     values (_cotacao_id, _fornecedor_id, 'enviado', _total, _itens, _condicoes, agora, (select auth.uid()), c.loja_id)
     returning id, numero, created_at, versao into g;
@@ -242,6 +255,14 @@ begin
     return jsonb_build_object('gravado', false, 'motivo', 'pedido_alterado', 'atual', jsonb_build_object(
       'id', alvo.id, 'numero', alvo.numero, 'status', alvo.status, 'enviado_at', alvo.enviado_at,
       'itens', alvo.itens, 'versao', alvo.versao, 'created_at', alvo.created_at, 'condicoes', alvo.condicoes));
+  end if;
+
+  if _preparar then
+    if alvo.status = 'rascunho' then
+      update public.pedidos set total = _total, itens = _itens, condicoes = _condicoes where id = alvo.id;
+    end if;
+    return jsonb_build_object('gravado', false, 'preparado', true, 'id', alvo.id, 'numero', alvo.numero,
+      'created_at', alvo.created_at, 'versao', coalesce(alvo.versao, 1), 'status', alvo.status, 'enviado_at', alvo.enviado_at);
   end if;
 
   nova_versao := coalesce(alvo.versao, 1) + case when _atualizado then 1 else 0 end;
@@ -264,8 +285,8 @@ revoke all on function public._trava_finalizada_pedidos() from public, anon, aut
 revoke all on function public._trava_finalizada_precos() from public, anon, authenticated, service_role;
 revoke all on function public._trava_finalizada_cotacao_produtos() from public, anon, authenticated, service_role;
 revoke all on function public._cotacao_economia_ao_alterar_pedido() from public, anon, authenticated, service_role;
-revoke all on function public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean) from public, anon;
-grant execute on function public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean) to authenticated, service_role;
+revoke all on function public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean, boolean) from public, anon;
+grant execute on function public.enviar_pedido(uuid, uuid, numeric, jsonb, jsonb, uuid, uuid, text, timestamptz, boolean, boolean, boolean) to authenticated, service_role;
 
 -- Só agora, com a execução já revogada de todos, as funções de disparo passam a SECURITY
 -- DEFINER: precisam enxergar e bloquear a cotação seja quem for que esteja gravando

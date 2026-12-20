@@ -19,6 +19,9 @@ async def concluir(page):
     await page.get_by_test_id("botao-enviar-pedidos").click()
     await page.get_by_role("button", name=re.compile("^(Encerrar|Concluir compra)$")).click()
 
+# Atenção: desde o envio em duas etapas (scripts/trava-finalizada) a conclusão não marca mais
+# rascunhos como enviados; as expectativas de analise_ok sobre a marcação precisam ser revistas
+# na validação final antes da publicação.
 async def analise_ok(s, page):
     await concluir(page)
     await expect(page.get_by_role("heading", name="Compra finalizada!")).to_be_visible()

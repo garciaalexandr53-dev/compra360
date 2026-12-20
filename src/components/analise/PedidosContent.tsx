@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { salvarPedidoEnviado, cabecalhoAtualizado } from "@/lib/pedidoItens";
+import { salvarPedidoEnviado, cabecalhoAtualizado, type PedidoSalvo } from "@/lib/pedidoItens";
 import { formatBRL, formatNumber, buildWhatsAppUrl } from "@/lib/format";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -134,35 +134,31 @@ const PedidosContent = () => {
 
   const toggleCard = (id: string) => setOpenCards((prev) => ({ ...prev, [id]: !prev[id] }));
 
-  const salvarPedido = async (f: Fornecedor, items: any[]) => {
+  // O pedido só é registrado como enviado depois de abrirWhatsApp devolver true.
+  const salvarPedido = async (f: Fornecedor, items: any[], abrirWhatsApp: (pedido: PedidoSalvo) => boolean | Promise<boolean>) => {
     if (!cotacaoAtiva) throw new Error("Sem cotação ativa");
-    const r = await salvarPedidoEnviado({
-      cotacaoId: cotacaoAtiva.id, fornecedorId: f.id, fornecedorNome: f.nome,
-      items, pagamento: f.prazo_pagamento, userId: user?.id, lojaId: lojaAtiva?.id || null,
-    });
-    queryClient.invalidateQueries({ queryKey: ["pedidos"] });
-    return r;
+    try {
+      return await salvarPedidoEnviado({
+        cotacaoId: cotacaoAtiva.id, fornecedorId: f.id, fornecedorNome: f.nome,
+        items, pagamento: f.prazo_pagamento, userId: user?.id, lojaId: lojaAtiva?.id || null, abrirWhatsApp,
+      });
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["pedidos"] });
+    }
   };
 
   const sendWhatsApp = async (f: Fornecedor) => {
     const items = orders[f.id] || [];
     if (!items.length) { toast.error("Nenhum item para " + f.nome); return; }
 
-    let pedidoNumero: number | null = null;
-    let emissao: Date | undefined;
-    let atualizado = false;
     try {
-      const pedido = await salvarPedido(f, items);
-      if (!pedido) { setWhatsappAiLoading(null); return; }
-      emissao = pedido.createdAt ? new Date(pedido.createdAt) : undefined;
-      pedidoNumero = pedido.numero;
-      atualizado = pedido.atualizado;
-    } catch (e) {
-      console.error("Failed to create pedido record", e);
+      await salvarPedido(f, items, (p) => {
+        const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero: p.numero, atualizado: p.atualizado, emissao: p.createdAt ? new Date(p.createdAt) : undefined });
+        return !!window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
+      });
+    } catch (e: any) {
+      toast.error(e?.message || "Não foi possível enviar o pedido. Tente novamente.");
     }
-
-    const msg = buildMensagemPedido({ fornecedor: f, loja: lojaAtiva, items, pedidoNumero, atualizado, emissao });
-    window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
   };
 
   const sendWhatsAppAi = async (f: Fornecedor) => {
@@ -171,30 +167,21 @@ const PedidosContent = () => {
     const total = items.reduce((s, it) => s + it.total, 0);
     setWhatsappAiLoading(f.id);
 
-    let pedidoNumero: number | null = null;
-    let atualizado = false;
     try {
-      const pedido = await salvarPedido(f, items);
-      if (!pedido) { setWhatsappAiLoading(null); return; }
-      pedidoNumero = pedido.numero;
-      atualizado = pedido.atualizado;
-    } catch (e) {
-      console.error("Failed to create pedido record", e);
-    }
-
-    try {
-      const resp = await supabase.functions.invoke("ai-automacao", {
-        body: {
-          type: "whatsapp-message",
-          fornecedor_id: f.id,
-          cotacao_id: cotacaoAtiva?.id,
-          loja_id: lojaAtiva?.id,
-          items: items.map((it) => ({ ...it, preco: formatNumber(it.preco), total: it.total.toFixed(2) })),
-        },
+      await salvarPedido(f, items, async (p) => {
+        const resp = await supabase.functions.invoke("ai-automacao", {
+          body: {
+            type: "whatsapp-message",
+            fornecedor_id: f.id,
+            cotacao_id: cotacaoAtiva?.id,
+            loja_id: lojaAtiva?.id,
+            items: items.map((it) => ({ ...it, preco: formatNumber(it.preco), total: it.total.toFixed(2) })),
+          },
+        });
+        if (resp.error) throw new Error(resp.error.message);
+        const msg = (p.atualizado ? cabecalhoAtualizado(p.numero) + "\n" : "") + (resp.data?.message || "");
+        return !!window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
       });
-      if (resp.error) throw new Error(resp.error.message);
-      const msg = (atualizado ? cabecalhoAtualizado(pedidoNumero) + "\n" : "") + (resp.data?.message || "");
-      window.open(buildWhatsAppUrl(f.telefone, msg), "_blank");
     } catch (e: any) {
       toast.error(e.message || "Erro ao gerar mensagem IA");
     }
