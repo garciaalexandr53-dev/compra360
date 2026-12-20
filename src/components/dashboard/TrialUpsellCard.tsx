@@ -14,7 +14,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Gift, AlertTriangle, Flame } from "lucide-react";
+import { Gift, AlertTriangle, ArrowRight, Check } from "lucide-react";
 import PlanosModal from "@/components/PlanosModal";
 import { formatBRL } from "@/lib/format";
 
@@ -70,55 +70,60 @@ export default function TrialUpsellCard({ totalProdutos, economiaTotal }: Props)
   return (
     <>
       {!mostrarCartao ? null : high ? (
-        <Card className="mb-4 border-destructive/40 bg-destructive/5 animate-pulse">
-          <CardContent className="p-4 space-y-2">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-destructive shrink-0" />
-              <p className="text-sm font-semibold text-destructive">
-                ⚠️ {primeiroNome ? `${primeiroNome}, ` : ""}{trialDaysLeft} {trialDaysLeft === 1 ? "dia" : "dias"} para o trial acabar
+        <Card className="mb-4 border-destructive/30 bg-destructive/5">
+          <CardContent className="space-y-3 p-4">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+              <p className="text-sm font-semibold leading-snug text-destructive">
+                {primeiroNome ? `${primeiroNome}, seu` : "Seu"} teste termina em {trialDaysLeft}{" "}
+                {trialDaysLeft === 1 ? "dia" : "dias"}
               </p>
             </div>
             {economiaTotal > 0 && (
-              <p className="text-xs text-muted-foreground">
-                💰 Você economizou{" "}
-                <span className="font-bold text-foreground">{formatBRL(economiaTotal)}</span>
-              </p>
+              <div className="rounded-md border border-green-500/20 bg-green-500/5 px-3 py-2">
+                <p className="text-xs text-muted-foreground">Economia vs. média cotada</p>
+                <p className="text-base font-bold text-green-700 dark:text-green-400">
+                  {formatBRL(economiaTotal)}
+                </p>
+              </div>
             )}
             <Button size="sm" className="w-full gap-2" onClick={() => setShowPlanos(true)}>
-              <Flame className="h-4 w-4" /> Ativar agora para não perder o acesso
+              Ativar agora para não perder o acesso
+              <ArrowRight className="h-4 w-4" />
             </Button>
           </CardContent>
         </Card>
       ) : (
         <Card className="mb-4 border-green-500/30 bg-green-500/5">
-          <CardContent className="p-4 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Gift className="h-4 w-4 text-green-600 dark:text-green-400 shrink-0" />
-              <p className="text-sm font-semibold">
-                🎁 {primeiroNome ? `Olá ${primeiroNome}! ` : ""}Business grátis · {trialDaysLeft} {trialDaysLeft === 1 ? "dia" : "dias"}
+          <CardContent className="space-y-3 p-4">
+            <div className="flex items-start gap-2.5">
+              <Gift className="mt-0.5 h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+              <p className="text-sm font-semibold leading-snug">
+                {primeiroNome ? `${primeiroNome}, seu` : "Seu"} Business grátis termina em {trialDaysLeft}{" "}
+                {trialDaysLeft === 1 ? "dia" : "dias"}
               </p>
             </div>
             {totalProdutos > 0 && (
               <p className="text-xs text-muted-foreground">
-                {primeiroNome ? `${primeiroNome}, você` : "Você"} já comparou{" "}
-                <span className="font-bold text-foreground">{totalProdutos}</span> produtos
+                Você já comparou <span className="font-semibold text-foreground">{totalProdutos}</span> produtos
               </p>
             )}
             {economiaTotal > 0 && (
-              <p className="text-xs text-muted-foreground">
-                💰 Economia vs. média cotada:{" "}
-                <span className="font-bold text-green-600 dark:text-green-400">
+              <div className="rounded-md border border-green-500/20 bg-background/60 px-3 py-2">
+                <p className="text-xs text-muted-foreground">Economia vs. média cotada</p>
+                <p className="text-base font-bold text-green-700 dark:text-green-400">
                   {formatBRL(economiaTotal)}
-                </span>
-              </p>
+                </p>
+              </div>
             )}
             <Button
               size="sm"
               variant="outline"
-              className="w-full"
+              className="w-full gap-2"
               onClick={() => setShowPlanos(true)}
             >
-              Ativar plano agora →
+              Ativar plano agora
+              <ArrowRight className="h-4 w-4" />
             </Button>
           </CardContent>
         </Card>
@@ -126,20 +131,23 @@ export default function TrialUpsellCard({ totalProdutos, economiaTotal }: Props)
 
       <Dialog open={showModal && moderate} onOpenChange={setShowModal}>
         <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>
+          <DialogHeader className="pr-8 text-left">
+            <DialogTitle className="leading-snug">
               {economiaTotal > 0
-                ? `${primeiroNome ? primeiroNome + ", você" : "Você"} já economizou ${formatBRL(economiaTotal)} 🎉`
-                : `${primeiroNome ? primeiroNome + ", continue" : "Continue"} aproveitando o Compra360 🎉`}
+                ? `${primeiroNome ? `${primeiroNome}, sua` : "Sua"} economia vs. média cotada: ${formatBRL(economiaTotal)}`
+                : `${primeiroNome ? `${primeiroNome}, continue` : "Continue"} aproveitando o Compra360`}
             </DialogTitle>
             <DialogDescription>
-              {economiaTotal > 0 ? "usando o Compra360. " : ""}Continue sem interrupções:
+              {economiaTotal > 0 ? "Esse valor já foi economizado com o Compra360. " : ""}Continue sem interrupções:
             </DialogDescription>
           </DialogHeader>
-          <ul className="space-y-1.5 text-sm">
-            <li>✔ Histórico completo</li>
-            <li>✔ Automação de pedidos</li>
-            <li>✔ Produtos ilimitados</li>
+          <ul className="space-y-2 text-sm">
+            {["Histórico completo", "Automação de pedidos", "Produtos ilimitados"].map((beneficio) => (
+              <li key={beneficio} className="flex items-center gap-2">
+                <Check className="h-4 w-4 shrink-0 text-primary" />
+                {beneficio}
+              </li>
+            ))}
           </ul>
           <DialogFooter className="flex-col-reverse sm:flex-row gap-2">
             <Button variant="outline" onClick={() => setShowModal(false)}>
