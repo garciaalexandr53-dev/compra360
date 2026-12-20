@@ -57,6 +57,13 @@
       "when": 1797718953903,
       "tag": "0007_etapa_b_economia_historica",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797776721935,
+      "tag": "0008_protecao_compra_finalizada",
+      "breakpoints": true
     }
   ]
 }

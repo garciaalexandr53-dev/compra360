@@ -1,6 +1,8 @@
 # Proteção da compra finalizada
 
-Preparação autorizada em 20/12/2026: aplicativo e scripts do banco com teste isolado, sem publicar. **Estes scripts ainda não foram aplicados ao Lovable Cloud.** Não executam automaticamente.
+Preparação autorizada em 20/12/2026: aplicativo e scripts do banco com teste isolado, sem publicar.
+
+**Situação (20/12/2026, 14:25 UTC):** `migracao.sql` aplicado ao Lovable Cloud em transação única (`drizzle/migrations/0008_protecao_compra_finalizada.sql`, idêntico byte a byte), com autorização do dono. Conferido depois: 7 funções, 5 disparos ligados, permissões esperadas, funções e estrutura da Etapa B inalteradas, registros de pedidos, preços, produtos e cotações idênticos aos de antes. Exceção temporária **ativa**. Ainda pendentes de autorização própria: publicar o aplicativo e a função `submit-precos`, e aplicar `retirar_excecao.sql`. Os demais scripts não executam automaticamente.
 
 ## Comportamento
 

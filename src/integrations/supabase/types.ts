@@ -1434,6 +1434,14 @@ export type Database = {
         Args: { _cotacao_id: string }
         Returns: string
       }
+      _trava_finalizada_aceita_marcacao_tardia: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      _trava_finalizada_recusar: {
+        Args: { _o_que: string }
+        Returns: undefined
+      }
       admin_activate_all_produtos: {
         Args: { _user_id: string }
         Returns: number
@@ -1863,6 +1871,23 @@ export type Database = {
         Returns: number
       }
       desvincular_parceiro_empresa: { Args: { _token: string }; Returns: Json }
+      enviar_pedido: {
+        Args: {
+          _atualizado?: boolean
+          _base_enviado_at?: string
+          _base_status?: string
+          _condicoes: Json
+          _cotacao_id: string
+          _fornecedor_id: string
+          _itens: Json
+          _itens_mudaram?: boolean
+          _loja_id?: string
+          _pedido_id?: string
+          _preparar?: boolean
+          _total: number
+        }
+        Returns: Json
+      }
       finalizar_cotacao: {
         Args: {
           _cotacao_id: string
