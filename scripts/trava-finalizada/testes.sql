@@ -34,6 +34,7 @@ update pedidos set total = 113.94, itens = '[{"produto":"Painel Led 24W","quanti
 
 \echo == 2. Envio em uma única operação (cotação ativa)
 create table t.r (k text primary key, j jsonb);
+insert into cotacao_fornecedores (cotacao_id, fornecedor_id) values (t.c('A'), :F3);
 insert into t.r select 'novo', t.u1(format($$select public.enviar_pedido('%s', %L, 25.5, '[{"produto":"Painel Led 24W","quantidade":1,"fator":1,"preco":25.5,"total":25.5}]', '{"pagamento":"28 dias"}')$$, t.c('A'), :F3))::jsonb;
 select t.ok((j ->> 'gravado')::boolean and (j ->> 'versao')::int = 1 and not (j ->> 'atualizado')::boolean and j ->> 'numero' is not null, 'primeiro envio cria o pedido já enviado, versão 1') from t.r where k = 'novo';
 select t.ok(count(*) = 1 and bool_and(status = 'enviado' and total = 25.5 and enviado_at is not null and created_by = :U1::uuid and condicoes ->> 'pagamento' = '28 dias'),
@@ -195,3 +196,7 @@ select t.ok(bool_and(not has_function_privilege(r, p.oid, 'execute')), 'funçõe
   from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) x(r)
  where p.pronamespace = 'public'::regnamespace and (p.proname like '\_trava\_finalizada%' or p.proname = '_cotacao_economia_ao_alterar_pedido');
 select t.ok(t.u1($$select public._trava_finalizada_recusar('x')$$) like 'ERRO 42501%', 'chamada direta de função interna é negada');
+
+insert into t.ids select 'L', t.cotacao(:U1);
+select t.ok(t.u1(format($$select public.enviar_pedido('%s', %L, 1, '[]', '{}', 'dddddddd-0000-4000-8000-000000000004')$$, t.c('L'), :F1)) like 'ERRO 42501%', 'loja diferente da cotação é recusada');
+select t.ok(t.u1(format($$select public.enviar_pedido('%s', %L, 1, '[]', '{}')$$, t.c('L'), :F4)) like 'ERRO 42501%', 'fornecedor de fora da cotação é recusado');

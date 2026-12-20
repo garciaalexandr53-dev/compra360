@@ -4,7 +4,7 @@
 . /tmp/etapa-b/env.sh
 U1=aaaaaaaa-0000-4000-8000-000000000001
 F3=11111111-0000-4000-8000-000000000003
-novo() { L -At -c "select t.cotacao('$U1', '${1:-enviado}')"; }
+novo() { local c; c=$(L -At -c "select t.cotacao('$U1', '${1:-enviado}')"); L -c "insert into cotacao_fornecedores (cotacao_id, fornecedor_id) values ('$c', '$F3')" >/dev/null; echo "$c"; }
 como() { L -At -c "select t.como('authenticated', '$U1', \$q\$$1\$q\$)" 2>&1; }
 FIN="update cotacoes set status = 'finalizada', finalizada_at = now() where id ="
 ITENS='[{"produto":"Painel Led 24W","quantidade":1,"fator":1,"preco":25.5,"total":25.5}]'
@@ -13,6 +13,7 @@ echo "a) 20 aparelhos enviam, ao mesmo tempo, o primeiro pedido ao mesmo fornece
 C=$(novo); for i in $(seq 20); do como "select public.enviar_pedido('$C', '$F3', 25.5, '$ITENS', '{}') ->> 'gravado'" & done | sort | uniq -c | tr '\n' ' '; wait; echo
 L -At -c "select 'pedidos do fornecedor: ' || count(*) from pedidos where cotacao_id = '$C' and fornecedor_id = '$F3'"
 
+rm -f /tmp/trava_b_ids.txt
 echo "b) envio e finalização no mesmo instante, 40 vezes (o envio entra antes e faz parte do registro, ou é recusado)"
 for i in $(seq 40); do
   C=$(novo)
@@ -22,7 +23,7 @@ for i in $(seq 40); do
 done; wait; sleep 1
 L -At -c "create table if not exists t.b (id uuid)" -c "truncate t.b" -c "\copy t.b from '/tmp/trava_b_ids.txt'"
 L -At -c "select 'entrou antes e está no registro: ' || count(*) filter (where p.id is not null and p.id = any (e.pedidos_ids)) || ', recusado: ' || count(*) filter (where p.id is null) || ', gravado fora do registro (não pode ocorrer): ' || count(*) filter (where p.id is not null and not (p.id = any (e.pedidos_ids))) from t.b b join cotacao_economias e on e.cotacao_id = b.id and e.vigente left join pedidos p on p.cotacao_id = b.id and p.fornecedor_id = '$F3'"
-echo "   respostas do envio: $(cat /tmp/trava_b_*.txt | sort | uniq -c | tr '\n' ' ')"; rm -f /tmp/trava_b_*.txt
+echo "   respostas do envio: $(cat /tmp/trava_b_[0-9]*.txt | sort | uniq -c | tr '\n' ' ')"; rm -f /tmp/trava_b_[0-9]*.txt
 
 echo "c) aparelho A finaliza (transação aberta por 1,5 s) e o aparelho B tenta reenviar com itens diferentes, gravando direto"
 C=$(novo); (L -c "begin" -c "$FIN '$C'" -c "select pg_sleep(1.5)" -c "commit" >/dev/null 2>&1 &); sleep 0.4

@@ -47,10 +47,7 @@ create function public._trava_finalizada_pedidos() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 declare st public.cotacao_status; alvo uuid;
 begin
-  if pg_catalog.pg_trigger_depth() > 1 then
-    if tg_op = 'DELETE' then return old; end if;
-    return new;
-  end if;
+  if tg_op = 'DELETE' and pg_catalog.pg_trigger_depth() > 1 then return old; end if;
   if tg_op = 'INSERT' then alvo := new.cotacao_id; else alvo := old.cotacao_id; end if;
   select c.status into st from public.cotacoes c where c.id = alvo for no key update;
   if tg_op = 'UPDATE' and new.cotacao_id is distinct from old.cotacao_id then
@@ -96,10 +93,7 @@ create function public._trava_finalizada_precos() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 declare st public.cotacao_status; alvo uuid;
 begin
-  if pg_catalog.pg_trigger_depth() > 1 then
-    if tg_op = 'DELETE' then return old; end if;
-    return new;
-  end if;
+  if tg_op = 'DELETE' and pg_catalog.pg_trigger_depth() > 1 then return old; end if;
   if tg_op = 'UPDATE'
      and new.preco is not distinct from old.preco
      and new.cotacao_produto_id is not distinct from old.cotacao_produto_id
@@ -136,10 +130,7 @@ create function public._trava_finalizada_cotacao_produtos() returns trigger
 language plpgsql security invoker set search_path = '' as $$
 declare st public.cotacao_status; alvo uuid;
 begin
-  if pg_catalog.pg_trigger_depth() > 1 then
-    if tg_op = 'DELETE' then return old; end if;
-    return new;
-  end if;
+  if tg_op = 'DELETE' and pg_catalog.pg_trigger_depth() > 1 then return old; end if;
   if tg_op = 'UPDATE'
      and new.quantidade is not distinct from old.quantidade
      and new.fator_embalagem is not distinct from old.fator_embalagem
@@ -213,10 +204,16 @@ begin
   if _itens is null or jsonb_typeof(_itens) <> 'array' then raise exception 'Lista de itens inválida'; end if;
 
   perform 1 from public.pedidos where cotacao_id = _cotacao_id order by id for update;
-  select id, status into c from public.cotacoes where id = _cotacao_id for no key update;
+  select id, status, loja_id into c from public.cotacoes where id = _cotacao_id for no key update;
   if not found then raise exception 'Cotação não encontrada'; end if;
   if c.status <> 'ativa' then
     return jsonb_build_object('gravado', false, 'motivo', 'cotacao_encerrada', 'status', c.status);
+  end if;
+
+  if _loja_id is not null and _loja_id is distinct from c.loja_id then raise exception 'A loja não corresponde à cotação' using errcode = '42501'; end if;
+  if not exists (select 1 from public.cotacao_fornecedores cf where cf.cotacao_id = _cotacao_id and cf.fornecedor_id = _fornecedor_id)
+     and not exists (select 1 from public.fornecedores f where f.id = _fornecedor_id and f.user_id = (select auth.uid())) then
+    raise exception 'Fornecedor não pertence à cotação' using errcode = '42501';
   end if;
 
   -- Pedido deste fornecedor: o já enviado mais recente; na falta, o rascunho mais recente.
@@ -230,7 +227,7 @@ begin
       return jsonb_build_object('gravado', false, 'motivo', 'pedido_alterado', 'atual', null);
     end if;
     insert into public.pedidos (cotacao_id, fornecedor_id, status, total, itens, condicoes, enviado_at, created_by, loja_id)
-    values (_cotacao_id, _fornecedor_id, 'enviado', _total, _itens, _condicoes, agora, (select auth.uid()), _loja_id)
+    values (_cotacao_id, _fornecedor_id, 'enviado', _total, _itens, _condicoes, agora, (select auth.uid()), c.loja_id)
     returning id, numero, created_at, versao into g;
     return jsonb_build_object('gravado', true, 'id', g.id, 'numero', g.numero, 'created_at', g.created_at,
       'versao', g.versao, 'atualizado', false, 'enviado_at', agora);

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { avisoPedidoAtualizado } from "./mensagemPedido";
+import { CotacaoEncerradaError, exigirCotacaoAtiva } from "./protecaoCotacao";
 
 export interface PedidoItemSnapshot {
   produto: string;
@@ -83,58 +84,58 @@ export async function salvarPedidoEnviado(params: {
   const itens = snapshotItens(params.items);
   const total = itens.reduce((s, it) => s + it.total, 0);
   const condicoes = condicoesPedido(params.pagamento);
-  const agora = new Date().toISOString();
+  await exigirCotacaoAtiva(params.cotacaoId);
 
   const { data: existing, error: erroBusca } = await supabase
     .from("pedidos")
     .select("id, numero, status, enviado_at, itens, versao, created_at, condicoes")
     .eq("cotacao_id", params.cotacaoId)
     .eq("fornecedor_id", params.fornecedorId)
+    .order("status", { ascending: false })
+    .order("enviado_at", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .order("id")
     .limit(1)
     .maybeSingle();
   // Sem saber se o pedido já existe, não gravar: evitaria um pedido duplicado.
   if (erroBusca) throw erroBusca;
 
-  if (existing) {
-    const ex = existing as any;
+  // Recalcula a decisão se outro aparelho enviou/conferiu entre a leitura e a gravação.
+  let ex = existing as any;
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    let mudou = false;
+    let atualizado = false;
+    if (ex) {
     const jaEnviado = ex.status !== "rascunho" && !!ex.enviado_at;
     // A conferência da loja só é reaberta quando os itens mudam de fato.
-    const mudou = assinaturaItens(ex.itens) !== assinaturaItens(itens);
+    mudou = assinaturaItens(ex.itens) !== assinaturaItens(itens);
     if (ex.status === "recebido" && mudou) {
       const ok = window.confirm(
         `O pedido #${ex.numero} (${params.fornecedorNome || "fornecedor"}) já foi conferido na loja.\n\nEnviar uma versão corrigida vai reabrir a conferência desse pedido. Continuar?`,
       );
       if (!ok) return null;
     }
-    const atualizado = jaEnviado && !!ex.itens && (mudou || condicoesMudaram(ex.condicoes, condicoes));
-    const versao = atualizado ? (Number(ex.versao) || 1) + 1 : Number(ex.versao) || 1;
-    const { data, error } = await supabase
-      .from("pedidos")
-      .update({ total, itens: itens as any, condicoes: condicoes as any, versao, status: (ex.status === "recebido" && !mudou ? "recebido" : "enviado") as any, enviado_at: agora } as any)
-      .eq("id", ex.id)
-      .select("id, numero, created_at")
-      .single();
-    if (error) throw error;
-    return { id: data.id, numero: (data as any).numero ?? null, atualizado, versao, createdAt: ex.created_at };
+    atualizado = jaEnviado && !!ex.itens && (mudou || condicoesMudaram(ex.condicoes, condicoes));
+    }
+    const { data, error } = await supabase.rpc("enviar_pedido" as never, {
+      _cotacao_id: params.cotacaoId, _fornecedor_id: params.fornecedorId,
+      _total: total, _itens: itens, _condicoes: condicoes, _loja_id: params.lojaId ?? null,
+      _pedido_id: ex?.id ?? null, _base_status: ex?.status ?? null, _base_enviado_at: ex?.enviado_at ?? null,
+      _atualizado: atualizado, _itens_mudaram: mudou,
+    } as never);
+    if (error) {
+      if (error.code === "PGRST202") throw new Error("A proteção de envio ainda não foi ativada. Nenhum pedido foi enviado.");
+      throw error;
+    }
+    const r = data as any;
+    if (r?.motivo === "cotacao_encerrada") throw new CotacaoEncerradaError();
+    if (r?.motivo === "pedido_alterado") { ex = r.atual; continue; }
+    if (r?.gravado === true && r.id && r.created_at) {
+      return { id: r.id, numero: r.numero ?? null, atualizado: r.atualizado === true, versao: Number(r.versao) || 1, createdAt: r.created_at };
+    }
+    throw new Error("Não foi possível confirmar a gravação do pedido. Atualize a tela antes de enviar.");
   }
-
-  const { data, error } = await supabase
-    .from("pedidos")
-    .insert({
-      cotacao_id: params.cotacaoId,
-      fornecedor_id: params.fornecedorId,
-      status: "enviado" as any,
-      total,
-      itens: itens as any,
-      condicoes: condicoes as any,
-      enviado_at: agora,
-      created_by: params.userId ?? null,
-      loja_id: params.lojaId ?? null,
-    } as any)
-    .select("id, numero, created_at")
-    .single();
-  if (error) throw error;
-  return { id: data.id, numero: (data as any).numero ?? null, atualizado: false, versao: 1, createdAt: data.created_at };
+  throw new Error("Este pedido está sendo atualizado em outro aparelho. Atualize a tela antes de reenviar.");
 }
 
 /** Aviso das mensagens geradas pela IA; o número do pedido não é repetido no aviso. */
