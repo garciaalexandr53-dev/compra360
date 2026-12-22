@@ -11,34 +11,50 @@ import {
   PRECO_FALLBACK_MIN,
   PRECO_FALLBACK_MAX,
 } from "./precoReferencia";
-import { formatNumber } from "./format";
 
 export type ReferenciaFonte = "global" | "comprador" | null;
 
 export interface AvaliacaoPreco {
   alerta: boolean;
   mensagem: string | null;
+  tipo?: "embalagem" | "decimal";
+  precoAjustado?: number;
 }
 
 export function avaliarPreco(
   precoDigitado: number,
   precoReferencia: number | null,
-  referenciaFonte: ReferenciaFonte
+  referenciaFonte: ReferenciaFonte,
+  fatorEmbalagem = 1
 ): AvaliacaoPreco {
   if (!Number.isFinite(precoDigitado) || precoDigitado <= 0) {
     return { alerta: false, mensagem: null };
   }
 
-  if (precoReferencia && referenciaFonte) {
+  if (Number.isFinite(precoReferencia) && precoReferencia! > 0 && referenciaFonte) {
     const diffPct = Math.abs(precoDigitado - precoReferencia) / precoReferencia;
+    // A referência já é unitária. Apenas o valor digitado pode ser dividido.
+    // Priorizar embalagem quando ela também parece um deslocamento decimal (10/100).
+    if (diffPct > LIMIAR_DIVERGENCIA_MERCADO && Number.isFinite(fatorEmbalagem) && fatorEmbalagem > 1) {
+      const unitario = precoDigitado / fatorEmbalagem;
+      if (Math.abs(unitario - precoReferencia) / precoReferencia <= 0.25 + Number.EPSILON) {
+        return {
+          alerta: true,
+          tipo: "embalagem",
+          mensagem: "Este valor pode ser o preço da embalagem. Confira o preço por unidade; ajuste somente se essa for sua intenção.",
+          precoAjustado: unitario,
+        };
+      }
+    }
+    if (diffPct > LIMIAR_DIVERGENCIA_MERCADO && [10, 100, 0.1, 0.01].some((multiplicador) =>
+      Math.abs(precoDigitado / multiplicador - precoReferencia) / precoReferencia <= LIMIAR_DIVERGENCIA_MERCADO + Number.EPSILON
+    )) {
+      return { alerta: true, tipo: "decimal", mensagem: "Possível erro nas casas decimais (10 ou 100 vezes). Confira a vírgula e o preço por unidade." };
+    }
     if (diffPct > LIMIAR_DIVERGENCIA_MERCADO) {
-      const origem =
-        referenciaFonte === "global"
-          ? `preço de mercado (R$ ${formatNumber(precoReferencia)})`
-          : `preço praticado em cotações anteriores com você (R$ ${formatNumber(precoReferencia)})`;
       return {
         alerta: true,
-        mensagem: `Valor fora do padrão — confirme se está correto. Referência: ${origem}`,
+        mensagem: "Valor fora do padrão — confirme se está correto.",
       };
     }
     return { alerta: false, mensagem: null };

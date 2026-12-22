@@ -3,7 +3,13 @@
 ## Cotação Inteligente — Etapa 1
 - [x] Refinar link do fornecedor, prazo completo, progresso, embalagem e cadastro recolhível, preservando envio e inteligência existentes.
 - [x] Validar somente esta experiência no celular/computador e os fluxos com dados simulados: 320/411/1280 px, 3/60 produtos, 24 testes direcionados aprovados e compilação sem erros.
-- [ ] Aprovação do Alexandre antes da próxima etapa; não publicar nem alterar serviços ou banco.
+- [x] Etapa 1 aprovada pelo Alexandre; não publicar nem alterar serviços ou banco.
+
+## Cotação Inteligente — Etapa 2A
+- [x] Refinar quantidades, envio, marca nos retornos e cabeçalho durante rolagem.
+- [x] Avisos locais de embalagem/decimal sem referências visíveis, com ajuste apenas autorizado; referências só em desenvolvimento, históricos unitários preservados.
+- [x] 37 testes direcionados aprovados, navegador com dados simulados (411/1280 px, 3/60 produtos, claro/escuro) e compilação aprovada.
+- [ ] Aprovação do Alexandre; sem publicação e sem iniciar revisão ou acompanhamento.
 
 ## Cartões expansíveis no Histórico
 - [x] Tornar cada pedido por fornecedor independente, com resumo sempre visível e produtos preservados.
