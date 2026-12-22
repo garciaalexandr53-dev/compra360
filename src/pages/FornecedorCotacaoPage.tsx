@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { formatNumber, formatHoraLocal, formatTimeRemaining } from "@/lib/format";
-import { withAssetVersion } from "@/lib/assetVersion";
 import { avaliarPreco, type ReferenciaFonte } from "@/lib/avaliarPreco";
 import { PRECO_FALLBACK_MIN, DEBOUNCE_AVALIACAO_MS } from "@/lib/precoReferencia";
 import OnboardingFornecedorCard from "@/components/fornecedor/OnboardingFornecedorCard";
 import { mensagemErroFuncao } from "@/lib/functionError";
+import { Progress } from "@/components/ui/progress";
+import { ClipboardList, Store, Package, Clock, CheckCircle2, LockKeyhole, Link2Off, Inbox, RefreshCw, CircleSlash, Send, MapPin, TriangleAlert, Loader2 } from "lucide-react";
 
 interface ProdutoItem {
   cotacao_produto_id: string;
@@ -304,160 +305,87 @@ const FornecedorCotacaoPage = () => {
 
   // ============ Shared shells ============
   const Shell = ({ children }: { children: React.ReactNode }) => (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="w-full max-w-md text-center">{children}</div>
+    <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
+      <div className="w-full max-w-md rounded-2xl border bg-card p-6 sm:p-8 text-center shadow-sm">
+        <p className="text-sm font-bold text-primary mb-6">Compra360</p>
+        {children}
+        {lojaNome && <p className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Store className="h-4 w-4 shrink-0" aria-hidden="true" />{lojaNome}</p>}
+        <p className="mt-6 border-t pt-4 text-xs text-muted-foreground">Compra360 · compra360app.com.br</p>
+      </div>
     </div>
   );
 
-  const BrandLogo = ({ spacious = false }: { spacious?: boolean } = {}) => (
-    <div className={`${spacious ? "mb-10" : "mb-6"} flex justify-center`}>
-      <img
-        src={withAssetVersion("https://compra360app.com.br/compra360-logo.png")}
-        alt="Compra360"
-        className="w-[220px] max-w-full h-auto object-contain"
-      />
+  const StateIcon = ({ icon: Icon, success = false }: { icon: typeof Clock; success?: boolean }) => (
+    <div className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl ${success ? "bg-success/10 text-success" : "bg-primary/10 text-primary"}`}>
+      <Icon className="h-7 w-7" aria-hidden="true" />
     </div>
   );
 
   // ============ Screens ============
   if (screen === "loading") {
-    return (
-      <Shell>
-        <div className="animate-pulse text-muted-foreground">Carregando...</div>
-      </Shell>
-    );
+    return <Shell><Loader2 className="mx-auto mb-3 h-6 w-6 animate-spin text-primary" aria-hidden="true" /><p className="text-sm text-muted-foreground" role="status">Carregando cotação...</p></Shell>;
   }
 
   if (screen === "invalid") {
-    return (
-      <Shell>
-        <BrandLogo />
-        <div className="text-4xl mb-4">❌</div>
-        <h1 className="text-xl font-bold mb-2">Link inválido</h1>
-        <p className="text-muted-foreground">Este link de cotação não é válido ou expirou.</p>
-        <p className="text-xs text-muted-foreground mt-6">Compra360</p>
-      </Shell>
-    );
+    return <Shell><StateIcon icon={Link2Off} /><h1 className="text-xl font-bold mb-3">Link inválido</h1><p className="text-sm text-muted-foreground leading-relaxed">Este link de cotação não é válido ou expirou.</p><p className="mt-3 text-sm text-muted-foreground">Solicite o link atualizado ao comprador.</p></Shell>;
   }
 
   if (screen === "closed") {
-    return (
-      <Shell>
-        <BrandLogo />
-        <div className="text-5xl mb-4">🔒</div>
-        <h1 className="text-xl font-bold mb-3">Cotação encerrada</h1>
-        <p className="text-muted-foreground leading-relaxed">
-          Olá{fornecedorNome ? `, ${fornecedorNome}` : ""}! Esta cotação já foi encerrada e não está
-          mais aceitando preços.
-        </p>
-        <p className="text-muted-foreground mt-3">Obrigado pela sua participação! 🙌</p>
-        {lojaNome && (
-          <p className="text-xs text-muted-foreground mt-4">🏪 {lojaNome}</p>
-        )}
-        <p className="text-xs text-muted-foreground mt-8 opacity-70">Compra360 · compra360app.com.br</p>
-      </Shell>
-    );
+    return <Shell><StateIcon icon={LockKeyhole} /><h1 className="text-xl font-bold mb-3">Cotação encerrada</h1><p className="text-sm text-muted-foreground leading-relaxed">Olá{fornecedorNome ? `, ${fornecedorNome}` : ""}! Esta cotação já foi encerrada e não está mais aceitando preços.</p><p className="mt-3 text-sm text-muted-foreground">Obrigado pela sua participação!</p></Shell>;
   }
 
   if (screen === "expired") {
-    return (
-      <Shell>
-        <BrandLogo />
-        <div className="text-5xl mb-4">⏰</div>
-        <h1 className="text-xl font-bold mb-3">Prazo encerrado</h1>
-        <p className="text-muted-foreground leading-relaxed">
-          Olá{fornecedorNome ? `, ${fornecedorNome}` : ""}! Esta cotação já encerrou o prazo de
-          recebimento de preços.
-        </p>
-        <p className="text-muted-foreground mt-3">Obrigado pela sua participação! 🙌</p>
-        {lojaNome && <p className="text-xs text-muted-foreground mt-4">🏪 {lojaNome}</p>}
-        <p className="text-xs text-muted-foreground mt-8 opacity-70">Compra360 · compra360app.com.br</p>
-      </Shell>
-    );
+    return <Shell><StateIcon icon={Clock} /><h1 className="text-xl font-bold mb-3">Prazo encerrado</h1><p className="text-sm text-muted-foreground leading-relaxed">Olá{fornecedorNome ? `, ${fornecedorNome}` : ""}! Esta cotação já encerrou o prazo de recebimento de preços.</p>{prazoIso && <p className="mt-3 text-sm font-medium">Prazo: {new Date(prazoIso).toLocaleDateString("pt-BR")} às {formatHoraLocal(prazoIso)}</p>}<p className="mt-3 text-sm text-muted-foreground">Obrigado pela sua participação!</p></Shell>;
   }
 
   if (screen === "empty") {
-    return (
-      <Shell>
-        <BrandLogo />
-        <div className="text-4xl mb-4">📭</div>
-        <h1 className="text-xl font-bold mb-2">Olá{fornecedorNome ? `, ${fornecedorNome}` : ""}!</h1>
-        <p className="text-muted-foreground">{errorMsg}</p>
-        <Button
-          variant="outline"
-          className="mt-6"
-          onClick={() => loadData()}
-        >
-          🔄 Tentar novamente
-        </Button>
-        <p className="text-xs text-muted-foreground mt-8 opacity-70">Compra360</p>
-      </Shell>
-    );
+    return <Shell><StateIcon icon={Inbox} /><h1 className="text-xl font-bold mb-3">Olá{fornecedorNome ? `, ${fornecedorNome}` : ""}!</h1><p className="text-sm text-muted-foreground leading-relaxed">{errorMsg}</p><Button variant="outline" className="mt-6" onClick={() => loadData()}><RefreshCw className="h-4 w-4 mr-2" aria-hidden="true" />Tentar novamente</Button></Shell>;
   }
 
   if (screen === "sent") {
-    return (
-      <Shell>
-        <BrandLogo spacious />
-        <div className="text-5xl mb-4">✅</div>
-        <h1 className="text-xl font-bold mb-2">Preços Enviados!</h1>
-        <p className="text-muted-foreground">
-          Obrigado, {fornecedorNome}! Seus preços foram recebidos.
-        </p>
-        <p className="text-xs text-muted-foreground mt-8 opacity-70">Compra360</p>
-      </Shell>
-    );
+    return <Shell><StateIcon icon={CheckCircle2} success /><h1 className="text-xl font-bold mb-3">Preços Enviados!</h1><p className="text-sm text-muted-foreground leading-relaxed">Obrigado, {fornecedorNome}! Seus preços foram recebidos.</p></Shell>;
   }
 
   // ============ Ready (cotação ativa) ============
   const filledCount = Object.values(prices).filter((v) => v.trim()).length;
 
   return (
-    <div className="min-h-screen bg-background pb-28">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-[hsl(var(--brand-dark))] via-[hsl(var(--brand))] to-[hsl(var(--brand-light))] text-white p-4 sm:p-5 sticky top-0 z-10 shadow-lg">
-        <div className="max-w-3xl mx-auto flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-bold truncate">📋 Cotação de Preços</h1>
-            <p className="text-xs sm:text-sm opacity-80 truncate">
-              {fornecedorNome} · {produtos.length} produtos
-            </p>
-            {lojaNome && (
-              <p className="text-[11px] sm:text-xs opacity-70 mt-0.5 truncate">🏪 {lojaNome}</p>
-            )}
+    <div className="min-h-screen bg-muted/30 pb-[calc(env(safe-area-inset-bottom,0px)+110px)]">
+      {/* Identificação e progresso permanecem acessíveis durante o preenchimento. */}
+      <header className="sticky top-0 z-10 border-b bg-card shadow-sm">
+        <div className="max-w-3xl mx-auto px-3 py-3 sm:px-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-primary mb-1">Compra360</p>
+              <h1 className="flex items-center gap-2 text-base font-bold"><ClipboardList className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />Cotação de preços</h1>
+              <p className="text-sm font-medium mt-1 break-words">{fornecedorNome}</p>
+              {lojaNome && <p className="flex items-start gap-1.5 text-xs text-muted-foreground mt-1"><Store className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="break-words">{lojaNome}</span></p>}
+            </div>
+            <Button variant="outline" size="sm" onClick={handleNoItems} disabled={sending || hasAnyPrice} className="shrink-0 min-h-11 text-destructive dark:text-foreground border-destructive/20">
+              <CircleSlash className="h-4 w-4 mr-1.5" aria-hidden="true" />Sem itens
+            </Button>
           </div>
-          <button
-            onClick={handleNoItems}
-            disabled={sending || hasAnyPrice}
-            className={`text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 rounded-lg font-semibold transition-colors shrink-0 mt-0.5 whitespace-nowrap ${
-              hasAnyPrice || sending
-                ? "bg-white/10 text-white/30 cursor-not-allowed"
-                : "bg-white text-red-600 hover:bg-red-50 shadow-sm"
-            }`}
-          >
-            ❌ Sem itens
-          </button>
+          <div className="mt-3 flex items-center gap-3">
+            <p className="shrink-0 text-xs text-muted-foreground"><strong className="text-foreground">{filledCount} de {produtos.length}</strong> produtos preenchidos</p>
+            <Progress value={produtos.length ? filledCount / produtos.length * 100 : 0} aria-label="Progresso do preenchimento" className="h-1.5" />
+          </div>
         </div>
-      </div>
-
-      {/* Banner de prazo */}
-      {prazoIso && (() => {
-        const r = formatTimeRemaining(prazoIso);
-        const urgent = r.totalMinutes <= 60 && !r.expired;
-        return (
-          <div className={`px-4 py-2.5 border-b text-xs sm:text-sm font-medium flex items-center gap-2 ${
-            urgent
-              ? "bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200"
-              : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-100"
-          }`}>
-            <span className="text-base shrink-0">⏰</span>
-            <span className="flex-1 leading-tight">
-              Envie seus preços até as <strong>{formatHoraLocal(prazoIso)}</strong> de hoje
-              <span className="opacity-80"> · faltam <strong>{r.label}</strong></span>
-            </span>
-          </div>
-        );
-      })()}
+        {prazoIso && (() => {
+          const r = formatTimeRemaining(prazoIso);
+          const urgent = new Date(prazoIso).getTime() - Date.now() <= 60 * 60_000 && !r.expired;
+          return (
+            <div className={`border-t ${urgent ? "bg-destructive/10 text-destructive dark:text-foreground" : "bg-primary/5 text-foreground"}`}>
+              <div className="max-w-3xl mx-auto px-3 sm:px-4 py-2 flex items-start gap-2 text-xs">
+                <Clock className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="leading-relaxed">
+                  <p>Envie seus preços até <strong>{new Date(prazoIso).toLocaleDateString("pt-BR")} às {formatHoraLocal(prazoIso)}</strong></p>
+                  <p className={urgent ? "font-semibold" : "text-muted-foreground"}>{urgent && "Última hora · "}faltam {r.label}</p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </header>
 
       {/* Cadastro da empresa + consentimento da Rede + cidades atendidas */}
       {token && !editarCidades && (
@@ -477,21 +405,25 @@ const FornecedorCotacaoPage = () => {
             key={p.cotacao_produto_id}
             className="bg-card border rounded-xl p-3 sm:p-4 shadow-sm"
           >
-            <div className="flex items-center justify-between mb-2 gap-2">
-              <span className="text-xs text-muted-foreground shrink-0">{i + 1}.</span>
+            <div className="flex items-start gap-2 mb-1">
+              <span className="flex h-5 min-w-5 items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">{i + 1}</span>
+              <label htmlFor={`preco-${p.cotacao_produto_id}`} className="font-semibold text-sm leading-relaxed break-words">{p.nome}</label>
             </div>
-            <div className="font-semibold text-sm mb-1 break-words">{p.nome}</div>
             {p.ean && (
               <div className="text-[11px] text-muted-foreground font-mono mb-1 break-all">
                 EAN {p.ean}
               </div>
             )}
-            <div className="text-xs text-primary font-medium mb-3">
-              Informe o preço por unidade
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground my-2">
+              <span className="inline-flex items-center gap-1"><Package className="h-3.5 w-3.5" aria-hidden="true" />{p.embalagem}{p.fator > 1 ? ` · ${p.fator} unidades por embalagem` : ""}</span>
+              <span>Quantidade: {p.quantidade}</span>
             </div>
+            <div id={`unidade-${p.cotacao_produto_id}`} className="text-xs text-primary font-semibold mb-2">Informe o preço por unidade{p.fator > 1 ? ", não por embalagem" : ""}</div>
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">R$</span>
               <Input
+                id={`preco-${p.cotacao_produto_id}`}
+                aria-describedby={`unidade-${p.cotacao_produto_id}`}
                 type="text"
                 inputMode="decimal"
                 placeholder="0,00"
@@ -504,7 +436,7 @@ const FornecedorCotacaoPage = () => {
                   }
                   setProntoParaAvaliar((prev) => ({ ...prev, [p.cotacao_produto_id]: true }));
                 }}
-                className="font-mono text-right text-base font-bold"
+                className="h-12 font-mono text-right text-base font-bold bg-background"
               />
             </div>
             {(() => {
@@ -516,8 +448,8 @@ const FornecedorCotacaoPage = () => {
               const { alerta, mensagem } = avaliarPreco(num, p.precoReferencia, p.referenciaFonte);
               if (!alerta) return null;
               return (
-                <div className="mt-2 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
-                  <span className="shrink-0">⚠️</span>
+                <div className="mt-2 text-xs text-foreground flex items-start gap-1.5">
+                  <TriangleAlert className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
                   <span className="leading-snug min-w-0 break-words">{mensagem}</span>
                 </div>
               );
@@ -527,14 +459,14 @@ const FornecedorCotacaoPage = () => {
       </div>
 
       {participaRede && (
-        <div className="px-3 sm:px-4 pb-28 max-w-3xl mx-auto">
+        <div className="px-3 sm:px-4 max-w-3xl mx-auto">
           {!editarCidades ? (
             <button
               type="button"
               onClick={() => setEditarCidades(true)}
-              className="w-full text-left rounded-xl border-2 border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors shadow-sm"
+              className="flex items-center gap-2 w-full text-left rounded-xl border bg-card px-4 py-3 text-sm font-medium text-primary hover:bg-muted transition-colors"
             >
-              📍 Atende outras cidades? Atualizar regiões e dados
+              <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />Atende outras cidades? Atualizar regiões e dados
             </button>
           ) : (
             <div className="-mx-3 sm:-mx-4">
@@ -558,9 +490,10 @@ const FornecedorCotacaoPage = () => {
           <Button
             onClick={handleSend}
             disabled={sending || filledCount === 0}
-            className="w-full bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white text-sm sm:text-base py-5 sm:py-6 font-bold"
+            className="w-full min-h-12 text-sm sm:text-base font-semibold"
           >
-            {sending ? "Enviando..." : `✅ Enviar ${filledCount} Preços`}
+            {sending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4 mr-2" aria-hidden="true" />}
+            {sending ? "Enviando..." : `Enviar ${filledCount} Preços`}
           </Button>
         </div>
       </div>

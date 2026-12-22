@@ -55,7 +55,7 @@ describe("FornecedorCotacaoPage — banner com countdown", () => {
   it("renders deadline banner with hour and countdown when prazo_resposta is set", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText(/Produto A/)).toBeInTheDocument());
-    expect(screen.getByText(/Envie seus preços até as/i)).toBeInTheDocument();
+    expect(screen.getByText(/Envie seus preços até/i)).toBeInTheDocument();
     expect(screen.getByText(/faltam/i)).toBeInTheDocument();
   });
 });

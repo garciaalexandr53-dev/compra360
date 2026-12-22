@@ -12,6 +12,8 @@ import { useConsultaCNPJ } from "@/hooks/useConsultaCNPJ";
 import { consultarCNPJ } from "@/lib/cnpj";
 import CnpjStatus from "@/components/CnpjStatus";
 import { formatNomeEmpresa } from "@/lib/masks";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Building2, ChevronDown, CheckCircle2 } from "lucide-react";
 
 interface OnboardingState {
   pedir_cnpj: boolean;
@@ -43,7 +45,7 @@ interface Props {
 }
 
 const TEXTO_REDE =
-  "🚀 Estamos desenvolvendo a Rede Compra360 para conectar fornecedores a novos supermercados da sua região.\n\nSeu contato e sua taxa de resposta poderão ser recomendados para que esses supermercados enviem cotações diretamente para você.\n\nDeseja participar e receber novas cotações?";
+  "Estamos desenvolvendo a Rede Compra360 para conectar fornecedores a novos supermercados da sua região.\n\nSeu contato e sua taxa de resposta poderão ser recomendados para que esses supermercados enviem cotações diretamente para você.\n\nDeseja participar e receber novas cotações?";
 
 
 const OnboardingFornecedorCard = ({
@@ -64,6 +66,7 @@ const OnboardingFornecedorCard = ({
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [hidden, setHidden] = useState(false);
+  const [expanded, setExpanded] = useState(modoCidades);
   const [cnpjIrregular, setCnpjIrregular] = useState(false);
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -146,8 +149,8 @@ const OnboardingFornecedorCard = ({
 
   if (done) {
     return (
-      <div className="mx-3 sm:mx-4 mt-3 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm text-emerald-800 dark:text-emerald-200">
-        ✅ Obrigado! Dados atualizados.
+      <div className="mx-3 sm:mx-4 md:mx-auto max-w-3xl mt-3 rounded-xl border bg-success/10 p-3 text-sm text-foreground flex items-center gap-2">
+        <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />Obrigado! Dados atualizados.
       </div>
     );
   }
@@ -196,15 +199,22 @@ const OnboardingFornecedorCard = ({
   };
 
   return (
-    <div className="mx-3 sm:mx-4 mt-3 rounded-xl border bg-card p-3 sm:p-4 space-y-4 max-w-3xl md:mx-auto">
-      <h2 className="text-sm sm:text-base font-bold">
+    <Collapsible open={expanded} onOpenChange={setExpanded} className="mx-3 sm:mx-4 mt-3 rounded-xl border bg-card max-w-3xl md:mx-auto">
+      <CollapsibleTrigger className="flex w-full items-center gap-2 p-3 sm:p-4 text-left min-h-12">
+        <Building2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-semibold">
         {modoCidades
           ? pedirCnpj
             ? "Seus dados e as cidades que você atende"
             : "Cidades que você atende"
           : "Complete o cadastro da sua empresa"}
-      </h2>
-
+          </span>
+          <span className="block text-xs text-muted-foreground mt-0.5">{modoCidades ? "Regiões atendidas e dados da empresa" : "Dados da empresa e Rede Compra360"}</span>
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="px-3 pb-3 sm:px-4 sm:pb-4 space-y-4">
       {pedirCnpj && (
         <div className="space-y-2">
           <label className="text-xs sm:text-sm font-medium" htmlFor="onb-cnpj">
@@ -216,16 +226,16 @@ const OnboardingFornecedorCard = ({
             placeholder="00.000.000/0000-00"
             value={cnpj}
             onChange={(e) => setCnpj(maskCNPJ(e.target.value))}
-            className="w-full"
+            className="w-full text-base"
           />
           <CnpjStatus status={receita.status} dados={receita.dados} />
           {cnpjIrregular && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-foreground">
               O CNPJ informado antes não consta como ativo na Receita. Informe o CNPJ correto da empresa que você atende.
             </p>
           )}
           {!state.permite_skip && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-foreground">
               Para continuar recebendo cotações, complete o cadastro da sua empresa.
             </p>
           )}
@@ -326,7 +336,8 @@ const OnboardingFornecedorCard = ({
           </button>
         )}
       </div>
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 };
 

@@ -1,5 +1,10 @@
 # Roadmap
 
+## Cotação Inteligente — Etapa 1
+- [x] Refinar link do fornecedor, prazo completo, progresso, embalagem e cadastro recolhível, preservando envio e inteligência existentes.
+- [x] Validar somente esta experiência no celular/computador e os fluxos com dados simulados: 320/411/1280 px, 3/60 produtos, 24 testes direcionados aprovados e compilação sem erros.
+- [ ] Aprovação do Alexandre antes da próxima etapa; não publicar nem alterar serviços ou banco.
+
 ## Cartões expansíveis no Histórico
 - [x] Tornar cada pedido por fornecedor independente, com resumo sempre visível e produtos preservados.
 - [x] Validar um/múltiplos fornecedores, compras pequenas/grandes e temas no celular/computador, sem publicar (seis cenários em 320/411/1280 px, 60 produtos; 804 testes aprovados e 6 ignorados).
