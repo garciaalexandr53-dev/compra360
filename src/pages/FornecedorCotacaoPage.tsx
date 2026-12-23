@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { formatNumber, formatHoraLocal, formatTimeRemaining } from "@/lib/format";
 import { avaliarPreco, type ReferenciaFonte } from "@/lib/avaliarPreco";
+import { avisoEmbalagem, unidadePreco } from "@/lib/unidadeComercial";
 import { DEBOUNCE_AVALIACAO_MS } from "@/lib/precoReferencia";
 import OnboardingFornecedorCard from "@/components/fornecedor/OnboardingFornecedorCard";
 import { mensagemErroFuncao } from "@/lib/functionError";
@@ -428,7 +429,7 @@ const FornecedorCotacaoPage = () => {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground my-2">
               <span className="inline-flex items-start gap-1"><Package className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" /><span>{p.quantidade.toLocaleString("pt-BR")} {p.embalagem}{p.fator > 0 && p.fator !== 1 ? ` com ${p.fator.toLocaleString("pt-BR")} unidades cada · ${(p.quantidade * p.fator).toLocaleString("pt-BR")} ${p.quantidade * p.fator === 1 ? "unidade" : "unidades"}` : ""}</span></span>
             </div>
-            <div id={`unidade-${p.cotacao_produto_id}`} className="text-xs text-primary font-semibold mb-2">Informe o preço por unidade.</div>
+            <div id={`unidade-${p.cotacao_produto_id}`} className="text-xs text-primary font-semibold mb-2">{unidadePreco(p.embalagem).orientacao}</div>
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">R$</span>
               <Input
@@ -455,8 +456,11 @@ const FornecedorCotacaoPage = () => {
               if (!raw || !raw.trim()) return null;
               const num = parseFloat(raw.replace(/\./g, "").replace(",", "."));
               if (!Number.isFinite(num) || num <= 0) return null;
-              // Etapa 2A: referências existentes somente no desenvolvimento.
-              const { alerta, mensagem, tipo, precoAjustado } = avaliarPreco(num, import.meta.env.DEV ? p.precoReferencia : null, import.meta.env.DEV ? p.referenciaFonte : null, p.fator);
+              // Etapa 2B: só o histórico do próprio fornecedor é usado no aparelho. Referências
+              // legadas (mercado/comprador) são confidenciais e ficam restritas ao desenvolvimento.
+              const usarRef = p.referenciaFonte === "proprio" || import.meta.env.DEV;
+              const { alerta, mensagem: mensagemPadrao, tipo, precoAjustado } = avaliarPreco(num, usarRef ? p.precoReferencia : null, usarRef ? p.referenciaFonte : null, p.fator);
+              const mensagem = tipo === "embalagem" ? avisoEmbalagem(p.embalagem) : mensagemPadrao;
               if (!alerta) return null;
               return (
                 <div className="mt-2 rounded-lg border border-warning/30 bg-warning/5 p-2 text-xs text-foreground flex items-start gap-1.5" role="status">
@@ -467,7 +471,7 @@ const FornecedorCotacaoPage = () => {
                       if (debounceTimers.current[p.cotacao_produto_id]) clearTimeout(debounceTimers.current[p.cotacao_produto_id]);
                       setPrices((atuais) => ({ ...atuais, [p.cotacao_produto_id]: formatNumber(precoAjustado) }));
                       setProntoParaAvaliar((atuais) => ({ ...atuais, [p.cotacao_produto_id]: true }));
-                    }}>Usar R$ {formatNumber(precoAjustado)} por unidade (÷ {p.fator.toLocaleString("pt-BR")})</Button>}
+                    }}>Usar R$ {formatNumber(precoAjustado)} por {unidadePreco(p.embalagem).nome} (÷ {p.fator.toLocaleString("pt-BR")})</Button>}
                   </div>
                 </div>
               );

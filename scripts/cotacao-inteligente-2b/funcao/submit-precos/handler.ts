@@ -1,0 +1,128 @@
+// Cotação Inteligente — Etapa 2B. Lógica do envio de preços, sem dependências externas,
+// para poder ser testada com um cliente simulado. `index.ts` apenas liga o cliente real.
+import { avaliarLote, VERSAO_AVALIACAO, type AlertaItem, type ReferenciaItem } from "./avaliacaoLote.ts";
+
+export const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+// deno-lint-ignore no-explicit-any
+export async function tratarEnvio(req: Request, supabase: any): Promise<Response> {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  try {
+    const { token, prices, skip_cnpj_pendente, modo } = await req.json();
+
+    if (!token || typeof token !== "string") return json({ error: "Token inválido" }, 400);
+    if (!Array.isArray(prices) || prices.length === 0) return json({ error: "Nenhum preço enviado" }, 400);
+    // "validar" (Etapa 2C): confere e avalia sem gravar. Ausente = envio normal, como sempre foi.
+    if (modo !== undefined && modo !== "enviar" && modo !== "validar") return json({ error: "Modo inválido" }, 400);
+    const somenteValidar = modo === "validar";
+
+    for (const p of prices) {
+      if (!p || !p.cotacao_produto_id || typeof p.preco !== "number" || !Number.isFinite(p.preco) || p.preco < 0) {
+        return json({ error: "Dados de preço inválidos" }, 400);
+      }
+    }
+
+    const { data: supplierId, error: rpcErr } = await supabase.rpc("get_supplier_id_from_token", { _token: token });
+    if (rpcErr || !supplierId) return json({ error: "Token inválido ou expirado" }, 403);
+
+    // Itens precisam pertencer a uma cotação ativa e dentro do prazo
+    // deno-lint-ignore no-explicit-any
+    const cpIds = prices.map((p: any) => p.cotacao_produto_id);
+    const { data: validCps } = await supabase
+      .from("cotacao_produtos")
+      .select("id, cotacao_id, cotacoes!inner(status, prazo_resposta)")
+      .in("id", cpIds)
+      .eq("cotacoes.status", "ativa");
+
+    const nowMs = Date.now();
+    // deno-lint-ignore no-explicit-any
+    const eligibleCps = (validCps || []).filter((cp: any) => {
+      const prazo = cp.cotacoes?.prazo_resposta;
+      if (!prazo) return true;
+      return new Date(prazo).getTime() > nowMs;
+    });
+
+    // Autorização: o fornecedor precisa estar vinculado a cada cotação.
+    // deno-lint-ignore no-explicit-any
+    const cotIds = Array.from(new Set(eligibleCps.map((cp: any) => cp.cotacao_id)));
+    let linkedCotIds = new Set<string>();
+    if (cotIds.length > 0) {
+      const { data: links } = await supabase
+        .from("cotacao_fornecedores")
+        .select("cotacao_id")
+        .eq("fornecedor_id", supplierId)
+        .in("cotacao_id", cotIds);
+      // deno-lint-ignore no-explicit-any
+      linkedCotIds = new Set((links || []).map((l: any) => l.cotacao_id));
+    }
+
+    const validCpIds = new Set(
+      // deno-lint-ignore no-explicit-any
+      eligibleCps.filter((cp: any) => linkedCotIds.has(cp.cotacao_id)).map((cp: any) => cp.id),
+    );
+    if (validCpIds.size === 0) return json({ error: "Prazo encerrado ou cotação não está mais ativa." }, 403);
+
+    const rows = prices
+      // deno-lint-ignore no-explicit-any
+      .filter((p: any) => validCpIds.has(p.cotacao_produto_id))
+      // deno-lint-ignore no-explicit-any
+      .map((p: any) => ({ cotacao_produto_id: p.cotacao_produto_id, fornecedor_id: supplierId, preco: p.preco }));
+    if (rows.length === 0) return json({ error: "Nenhum item válido para registrar." }, 400);
+
+    // Avaliação confidencial, em lote, uma única consulta por envio. Nunca bloqueia o envio:
+    // se as referências não estiverem disponíveis, segue sem alertas.
+    let alertas: AlertaItem[] = [];
+    // deno-lint-ignore no-explicit-any
+    if (rows.some((r: any) => r.preco > 0)) {
+      try {
+        const { data: refs, error: refErr } = await supabase.rpc("_ci_referencias", {
+          _fornecedor_id: supplierId,
+          // deno-lint-ignore no-explicit-any
+          _cp_ids: rows.map((r: any) => r.cotacao_produto_id),
+        });
+        // Sem valores no registro: só o código do erro.
+        if (refErr) console.error("submit-precos referencias indisponiveis:", refErr.code ?? "erro");
+        else alertas = avaliarLote(rows, (refs || []) as ReferenciaItem[]);
+      } catch (_e) {
+        console.error("submit-precos referencias indisponiveis");
+      }
+    }
+    const avaliacao = { versao: VERSAO_AVALIACAO, alertas };
+
+    if (somenteValidar) return json({ success: true, validado: true, count: rows.length, ...avaliacao });
+
+    const { error: upsertErr } = await supabase
+      .from("precos")
+      .upsert(rows, { onConflict: "cotacao_produto_id,fornecedor_id" });
+
+    if (upsertErr) {
+      // A finalização pode acontecer entre a validação acima e o upsert.
+      // A trava do banco recusa a operação inteira; não é uma falha interna.
+      if (upsertErr.code === "C360F") {
+        return json({ error: "Esta cotação já foi finalizada e não está mais aceitando preços.", code: "C360F" }, 409);
+      }
+      console.error("submit-precos upsert error:", upsertErr);
+      return json({ error: "Erro ao salvar preços: " + upsertErr.message }, 500);
+    }
+
+    // Conta a tentativa de "Responder depois" apenas quando a cotação foi
+    // realmente concluída com pelo menos um preço informado.
+    // deno-lint-ignore no-explicit-any
+    if (skip_cnpj_pendente === true && rows.some((r: any) => Number(r.preco) > 0)) {
+      const { error: skipErr } = await supabase.rpc("registrar_skip_cnpj", { _token: token });
+      if (skipErr) console.error("registrar_skip_cnpj error:", skipErr);
+    }
+
+    return json({ success: true, count: rows.length, ...avaliacao });
+  } catch (e) {
+    console.error("submit-precos error:", e);
+    return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);
+  }
+}

@@ -12,7 +12,8 @@ import {
   PRECO_FALLBACK_MAX,
 } from "./precoReferencia";
 
-export type ReferenciaFonte = "global" | "comprador" | null;
+/** "proprio" = histórico do próprio fornecedor (Etapa 2B); as demais são legadas e confidenciais. */
+export type ReferenciaFonte = "proprio" | "global" | "comprador" | null;
 
 export interface AvaliacaoPreco {
   alerta: boolean;
@@ -41,7 +42,7 @@ export function avaliarPreco(
         return {
           alerta: true,
           tipo: "embalagem",
-          mensagem: "Este valor pode ser o preço da embalagem. Confira o preço por unidade; ajuste somente se essa for sua intenção.",
+          mensagem: "Você informou o preço da embalagem? Confira o valor unitário.",
           precoAjustado: unitario,
         };
       }
