@@ -1,7 +1,7 @@
 /**
  * Avaliação do preço digitado pelo fornecedor no portal público.
  *
- * Compara com uma mediana de referência (vinda da RPC
+ * Compara com o histórico próprio unitário (vindo da RPC
  * `get_supplier_cotacao_produtos`). Divergência acima do limiar gera aviso.
  * Sem referência, usa a faixa fixa como último recurso.
  * Nunca bloqueia o envio — apenas avisa.

@@ -1,33 +1,33 @@
-// Cotação Inteligente — Etapa 2B. Lógica do envio de preços, sem dependências externas,
+// Cotação Inteligente — Etapa 2B. Lógica do envio de preços com validação Zod,
 // para poder ser testada com um cliente simulado. `index.ts` apenas liga o cliente real.
 import { avaliarLote, VERSAO_AVALIACAO, type AlertaItem, type ReferenciaItem } from "./avaliacaoLote.ts";
 
-export const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { z } from "zod";
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+const BodySchema = z.object({
+  token: z.string().min(1),
+  prices: z.array(z.object({ cotacao_produto_id: z.string().uuid(), preco: z.number().finite().nonnegative() })).min(1)
+    .refine((p) => new Set(p.map((x) => x.cotacao_produto_id)).size === p.length, "Itens repetidos"),
+  skip_cnpj_pendente: z.boolean().optional(),
+  modo: z.enum(["enviar", "validar"]).optional(),
+});
 
+// Recebe o CORS oficial do SDK no entrypoint (injetado nos testes).
 // deno-lint-ignore no-explicit-any
-export async function tratarEnvio(req: Request, supabase: any): Promise<Response> {
-  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
-
+export async function tratarEnvio(req: Request, supabase: any, cors: Record<string, string>): Promise<Response> {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+    status, headers: { ...cors, "Content-Type": "application/json" },
+  });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
   try {
-    const { token, prices, skip_cnpj_pendente, modo } = await req.json();
-
-    if (!token || typeof token !== "string") return json({ error: "Token inválido" }, 400);
-    if (!Array.isArray(prices) || prices.length === 0) return json({ error: "Nenhum preço enviado" }, 400);
+    let body: unknown;
+    try { body = await req.json(); } catch { return json({ error: "JSON inválido" }, 400); }
+    const parsed = BodySchema.safeParse(body);
+    if (!parsed.success) return json({ error: "Dados de envio inválidos", campos: parsed.error.flatten().fieldErrors }, 400);
+    const { token, prices, skip_cnpj_pendente, modo } = parsed.data;
     // "validar" (Etapa 2C): confere e avalia sem gravar. Ausente = envio normal, como sempre foi.
-    if (modo !== undefined && modo !== "enviar" && modo !== "validar") return json({ error: "Modo inválido" }, 400);
     const somenteValidar = modo === "validar";
-
-    for (const p of prices) {
-      if (!p || !p.cotacao_produto_id || typeof p.preco !== "number" || !Number.isFinite(p.preco) || p.preco < 0) {
-        return json({ error: "Dados de preço inválidos" }, 400);
-      }
-    }
 
     const { data: supplierId, error: rpcErr } = await supabase.rpc("get_supplier_id_from_token", { _token: token });
     if (rpcErr || !supplierId) return json({ error: "Token inválido ou expirado" }, 403);
@@ -108,8 +108,8 @@ export async function tratarEnvio(req: Request, supabase: any): Promise<Response
       if (upsertErr.code === "C360F") {
         return json({ error: "Esta cotação já foi finalizada e não está mais aceitando preços.", code: "C360F" }, 409);
       }
-      console.error("submit-precos upsert error:", upsertErr);
-      return json({ error: "Erro ao salvar preços: " + upsertErr.message }, 500);
+      console.error("submit-precos upsert error:", upsertErr.code ?? "erro");
+      return json({ error: "Erro ao salvar preços. Tente novamente." }, 500);
     }
 
     // Conta a tentativa de "Responder depois" apenas quando a cotação foi
@@ -117,12 +117,12 @@ export async function tratarEnvio(req: Request, supabase: any): Promise<Response
     // deno-lint-ignore no-explicit-any
     if (skip_cnpj_pendente === true && rows.some((r: any) => Number(r.preco) > 0)) {
       const { error: skipErr } = await supabase.rpc("registrar_skip_cnpj", { _token: token });
-      if (skipErr) console.error("registrar_skip_cnpj error:", skipErr);
+      if (skipErr) console.error("registrar_skip_cnpj error:", skipErr.code ?? "erro");
     }
 
     return json({ success: true, count: rows.length, ...avaliacao });
   } catch (e) {
-    console.error("submit-precos error:", e);
-    return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);
+    console.error("submit-precos erro interno");
+    return json({ error: "Erro interno. Tente novamente." }, 500);
   }
 }

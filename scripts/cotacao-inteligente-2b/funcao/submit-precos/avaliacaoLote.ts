@@ -55,12 +55,11 @@ export function avaliarLote(precos: PrecoEnviado[], referencias: ReferenciaItem[
     const fator = Number(ref?.fator_embalagem ?? 1);
     const proprio = ref?.preco_proprio == null ? null : Number(ref.preco_proprio);
     const mediana = ref?.mediana == null ? null : Number(ref.mediana);
-    let tipo: TipoAlerta | null;
-    if (positivo(proprio)) {
-      tipo = classificar(p.preco, proprio, fator); // histórico próprio: aviso específico permitido
-    } else if (positivo(mediana)) {
-      tipo = classificar(p.preco, mediana, fator) ? "conferir" : null; // confidencial: só genérico
-    } else {
+    // Avalia ambas as referências: histórico próprio não oculta uma divergência na mediana.
+    // Um aviso específico só pode resultar do histórico próprio, nunca da mediana.
+    let tipo: TipoAlerta | null = positivo(proprio) ? classificar(p.preco, proprio, fator) : null;
+    if (!tipo && positivo(mediana) && classificar(p.preco, mediana, fator)) tipo = "conferir";
+    if (!positivo(proprio) && !positivo(mediana)) {
       tipo = p.preco < FAIXA_MIN || p.preco > FAIXA_MAX ? "conferir" : null;
     }
     if (tipo) alertas.push({ cotacao_produto_id: p.cotacao_produto_id, tipo, ajuste_disponivel: tipo === "embalagem" });

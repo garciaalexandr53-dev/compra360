@@ -31,7 +31,9 @@ as $$
       and (
         (cp.catalogo_mestre_id is not null and cp2.catalogo_mestre_id = cp.catalogo_mestre_id)
         or (cp.catalogo_mestre_id is null and cp2.catalogo_mestre_id is null
-            and (cp2.produto_id = cp.produto_id or lower(btrim(cp2.nome)) = lower(btrim(cp.nome))))
+            and (cp2.produto_id = cp.produto_id
+                 or (cp.produto_id is null and cp2.produto_id is null
+                     and lower(btrim(cp2.nome)) = lower(btrim(cp.nome)))))
       )
       and upper(btrim(coalesce(cp2.tipo_embalagem, p2.embalagem, ''))) = upper(btrim(coalesce(cp.tipo_embalagem, p.embalagem, '')))
       and cp2.fator_embalagem = cp.fator_embalagem

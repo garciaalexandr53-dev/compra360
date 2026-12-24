@@ -67,9 +67,9 @@ begin
   c := pg_temp.cot(10, B, B1, 'ativa', 0); perform pg_temp.item(c, 1, 'Arroz', 'CX', 12, M1);
 end $$;
 
-create temp table antes as select (select count(*) from public.precos) p, (select count(*) from public.cotacao_produtos) cp,
+create table ci2b_antes as select (select count(*) from public.precos) p, (select count(*) from public.cotacao_produtos) cp,
   (select count(*) from public.cotacoes) c, (select md5(string_agg(preco::text, ',' order by id)) from public.precos) h;
-grant select on antes to public;
+grant select on ci2b_antes to public;
 
 \echo == 1. Link público (anon): somente histórico próprio
 set role anon;
@@ -111,4 +111,4 @@ reset role;
 select pg_temp.ok('search_path vazio nas três funções', (select count(*) = 3 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.proname in ('_ci_preco_proprio', '_ci_referencias', 'get_supplier_cotacao_produtos') and 'search_path=""' = any(p.proconfig)));
 select pg_temp.ok('nenhum registro alterado', (select a.p = (select count(*) from public.precos) and a.cp = (select count(*) from public.cotacao_produtos)
-  and a.c = (select count(*) from public.cotacoes) and a.h = (select md5(string_agg(preco::text, ',' order by id)) from public.precos) from antes a));
+  and a.c = (select count(*) from public.cotacoes) and a.h = (select md5(string_agg(preco::text, ',' order by id)) from public.precos) from ci2b_antes a));

@@ -12,7 +12,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: mocks.rpc, f
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/useConsultaCNPJ", () => ({ useConsultaCNPJ: () => ({ bloqueia: false, status: "idle", dados: null }) }));
 const produtos = [
-  { id: "cp1", produto_nome: "Arroz", produto_embalagem: "CX", quantidade: 2, fator_embalagem: 12, preco_referencia: 10, referencia_fonte: "comprador" },
+  { id: "cp1", produto_nome: "Arroz", produto_embalagem: "CX", quantidade: 2, fator_embalagem: 12, preco_referencia: 10, referencia_fonte: "proprio" },
   { id: "cp2", produto_nome: "Feijão", produto_embalagem: "UN", quantidade: 1, fator_embalagem: 1 },
 ];
 const abrir = () => render(<MemoryRouter initialEntries={["/fornecedor/token?loja=loja1"]}><Routes><Route path="/fornecedor/:token" element={<FornecedorCotacaoPage />} /></Routes></MemoryRouter>);

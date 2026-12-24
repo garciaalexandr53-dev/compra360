@@ -456,9 +456,9 @@ const FornecedorCotacaoPage = () => {
               if (!raw || !raw.trim()) return null;
               const num = parseFloat(raw.replace(/\./g, "").replace(",", "."));
               if (!Number.isFinite(num) || num <= 0) return null;
-              // Etapa 2B: só o histórico do próprio fornecedor é usado no aparelho. Referências
-              // legadas (mercado/comprador) são confidenciais e ficam restritas ao desenvolvimento.
-              const usarRef = p.referenciaFonte === "proprio" || import.meta.env.DEV;
+              // Etapa 2B: somente o histórico próprio pode ser usado no aparelho, em qualquer ambiente.
+              // Enquanto o SQL não for ativado, referências legadas são ignoradas.
+              const usarRef = p.referenciaFonte === "proprio";
               const { alerta, mensagem: mensagemPadrao, tipo, precoAjustado } = avaliarPreco(num, usarRef ? p.precoReferencia : null, usarRef ? p.referenciaFonte : null, p.fator);
               const mensagem = tipo === "embalagem" ? avisoEmbalagem(p.embalagem) : mensagemPadrao;
               if (!alerta) return null;
