@@ -9,7 +9,15 @@
 - [x] Refinar quantidades, envio, marca nos retornos e cabeçalho durante rolagem.
 - [x] Avisos locais de embalagem/decimal sem referências visíveis, com ajuste apenas autorizado; referências só em desenvolvimento, históricos unitários preservados.
 - [x] 37 testes direcionados aprovados, navegador com dados simulados (411/1280 px, 3/60 produtos, claro/escuro) e compilação aprovada.
-- [ ] Aprovação do Alexandre; sem publicação e sem iniciar revisão ou acompanhamento.
+- [x] Etapa 2A aprovada pelo Alexandre; sem publicação e sem iniciar revisão ou acompanhamento.
+
+## Cotação Inteligente — Etapa 2B
+- [x] Orientação por unidade comercial e aviso contextual da embalagem, mantendo ajuste opcional e envio.
+- [x] Preparar SQL de histórico próprio isolado por comprador/loja e referências confidenciais só no servidor; nenhuma aplicação real.
+- [x] Preparar função candidata fora da pasta de publicação, contrato de validação 2C sem modal, com envio legado e C360F preservados.
+- [x] Validar scripts em Postgres descartável com dados simulados, incluindo reversão/reaplicação e preservação dos registros.
+- [x] 86 testes direcionados, 24 verificações SQL isoladas/reaplicação, compilação e checagem Deno aprovados; scripts/contrato/limitações prontos para entrega.
+- [ ] Aprovação do Alexandre para a Etapa 2B; ativação do SQL, publicação da função/app e integração 2C aguardam autorização separada.
 
 ## Cartões expansíveis no Histórico
 - [x] Tornar cada pedido por fornecedor independente, com resumo sempre visível e produtos preservados.

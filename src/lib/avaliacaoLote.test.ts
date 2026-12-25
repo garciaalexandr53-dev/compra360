@@ -10,20 +10,23 @@ const ref = (id = A, proprio: number | null = 10, mediana: number | null = 10, f
   ({ cotacao_produto_id: id, preco_proprio: proprio, mediana, fator_embalagem: fator });
 const req = (body: unknown) => new Request("https://teste.invalid", { method: "POST", body: JSON.stringify(body) });
 
-function cliente(op: { token?: boolean; refs?: unknown[]; refErro?: boolean; upsertErro?: string; cps?: unknown[]; links?: unknown[] } = {}) {
+function cliente(op: { token?: boolean; refs?: unknown[]; refErro?: boolean; upsertErro?: string; cps?: unknown[]; links?: unknown[]; cap?: number } = {}) {
   const upsert = vi.fn().mockResolvedValue({ error: op.upsertErro ? { code: op.upsertErro, message: "sigilo 333.33" } : null });
-  const rpc = vi.fn(async (nome: string, _args?: unknown) => {
-    if (nome === "get_supplier_id_from_token") return { data: op.token === false ? null : "fornecedor1", error: null };
-    if (nome === "_ci_referencias") return { data: op.refs ?? [ref()], error: op.refErro ? { code: "42883", message: "sigilo 333.33" } : null };
-    return { data: null, error: null };
-  });
-  const from = vi.fn((table: string) => {
-    const q: any = { select: () => q, in: () => q, eq: () => q, upsert,
-      then: (resolve: any) => Promise.resolve({ data: table === "cotacao_produtos"
-        ? op.cps ?? [{ id: A, cotacao_id: "cotacao1", cotacoes: { prazo_resposta: null } }]
-        : op.links ?? [{ cotacao_id: "cotacao1" }], error: null }).then(resolve) };
+  const consulta = (dados: unknown[], error: unknown = null) => {
+    let inicio = 0, fim = 199;
+    const q: any = { select: () => q, in: () => q, eq: () => q, order: () => q, upsert,
+      range: (i: number, f: number) => { inicio = i; fim = Math.min(f, i + (op.cap ?? 200) - 1); return q; },
+      then: (resolve: any) => Promise.resolve({ data: dados.slice(inicio, fim + 1), error, count: dados.length }).then(resolve) };
     return q;
+  };
+  const rpc = vi.fn((nome: string, _args?: unknown, _options?: unknown) => {
+    if (nome === "get_supplier_id_from_token") return Promise.resolve({ data: op.token === false ? null : "fornecedor1", error: null });
+    if (nome === "_ci_referencias") return consulta(op.refs ?? [ref()], op.refErro ? { code: "42883", message: "sigilo 333.33" } : null);
+    return Promise.resolve({ data: null, error: null });
   });
+  const from = vi.fn((table: string) => consulta(table === "cotacao_produtos"
+    ? op.cps ?? [{ id: A, cotacao_id: "cotacao1", cotacoes: { prazo_resposta: null } }]
+    : op.links ?? [{ cotacao_id: "cotacao1" }]));
   return { rpc, from, upsert };
 }
 
@@ -77,7 +80,7 @@ describe("Etapa 2B — envio simulado, compatibilidade e contrato 2C", () => {
     const db = cliente();
     const r = await tratarEnvio(req({ token: "token", prices: [{ cotacao_produto_id: A, preco: 120 }] }), db, cors);
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ success: true, count: 1, versao: 1, alertas: [{ cotacao_produto_id: A, tipo: "embalagem", ajuste_disponivel: true }] });
+    expect(await r.json()).toEqual({ success: true, count: 1, versao: 1, avaliacao_disponivel: true, alertas: [{ cotacao_produto_id: A, tipo: "embalagem", ajuste_disponivel: true }] });
     expect(db.upsert).toHaveBeenCalledWith([{ cotacao_produto_id: A, fornecedor_id: "fornecedor1", preco: 120 }], { onConflict: "cotacao_produto_id,fornecedor_id" });
     expect(db.rpc.mock.calls.filter(([n]) => n === "_ci_referencias")).toHaveLength(1);
     expect(r.headers.get("Access-Control-Allow-Origin")).toBe("*");
@@ -85,7 +88,7 @@ describe("Etapa 2B — envio simulado, compatibilidade e contrato 2C", () => {
   it("mediana e histórico não aparecem na resposta de envio", async () => {
     const db = cliente({ refs: [ref(A, null, 10)] });
     const r = await tratarEnvio(req({ token: "token", prices: [{ cotacao_produto_id: A, preco: 120 }] }), db, cors);
-    expect(await r.json()).toEqual({ success: true, count: 1, versao: 1, alertas: [{ cotacao_produto_id: A, tipo: "conferir", ajuste_disponivel: false }] });
+    expect(await r.json()).toEqual({ success: true, count: 1, versao: 1, avaliacao_disponivel: true, alertas: [{ cotacao_produto_id: A, tipo: "conferir", ajuste_disponivel: false }] });
   });
   it("modo validar prepara a Etapa 2C, sem gravar nem contar skip", async () => {
     const db = cliente();
@@ -106,7 +109,7 @@ describe("Etapa 2B — envio simulado, compatibilidade e contrato 2C", () => {
     try {
       const db = cliente({ refErro: true });
       const r = await tratarEnvio(req({ token: "token", prices: [{ cotacao_produto_id: A, preco: 120 }] }), db, cors);
-      expect(await r.json()).toEqual({ success: true, count: 1, versao: 1, alertas: [] });
+      expect(await r.json()).toEqual({ success: true, count: 1, versao: 1, avaliacao_disponivel: false, alertas: [] });
       expect(db.upsert).toHaveBeenCalled();
     } finally { vi.restoreAllMocks(); }
   });
@@ -127,6 +130,15 @@ describe("Etapa 2B — envio simulado, compatibilidade e contrato 2C", () => {
     expect((await r.json()).count).toBe(1);
     expect(db.upsert.mock.calls[0][0]).toHaveLength(1);
     expect(db.rpc.mock.calls.find(([n]) => n === "_ci_referencias")?.[1]).toEqual({ _fornecedor_id: "fornecedor1", _cp_ids: [A] });
+  });
+  it("lote truncado pela API continua até buscar todos os itens e referências", async () => {
+    const ids = [A, B, C];
+    const db = cliente({ cap: 1, cps: ids.map((id) => ({ id, cotacao_id: "cotacao1", cotacoes: {} })), refs: ids.map((id) => ref(id)) });
+    const r = await tratarEnvio(req({ token: "token", prices: ids.map((cotacao_produto_id) => ({ cotacao_produto_id, preco: 120 })) }), db, cors);
+    const data = await r.json();
+    expect(data.count).toBe(3); expect(data.alertas.map((a: any) => a.cotacao_produto_id)).toEqual(ids);
+    expect(db.upsert.mock.calls[0][0]).toHaveLength(3);
+    expect(db.rpc.mock.calls.filter(([n]) => n === "_ci_referencias")).toHaveLength(3);
   });
   it("C360F concorrente mantém o código e aviso, sem resposta de preços/medianas", async () => {
     const db = cliente({ upsertErro: "C360F" });

@@ -12,6 +12,21 @@ const BodySchema = z.object({
   modo: z.enum(["enviar", "validar"]).optional(),
 });
 
+// A API pode truncar até lotes pequenos: avançar pelo número de linhas realmente retornadas,
+// com ordem estável, e parar pelo count exato ou leitura vazia. Sem consultas por digitação.
+// deno-lint-ignore no-explicit-any
+async function lerPaginas(consulta: (inicio: number, fim: number) => any): Promise<any[]> {
+  const linhas = [];
+  for (;;) {
+    const { data, error, count } = await consulta(linhas.length, linhas.length + 199);
+    if (error) throw error;
+    if (!data?.length) break;
+    linhas.push(...data);
+    if (count != null && linhas.length >= count) break;
+  }
+  return linhas;
+}
+
 // Recebe o CORS oficial do SDK no entrypoint (injetado nos testes).
 // deno-lint-ignore no-explicit-any
 export async function tratarEnvio(req: Request, supabase: any, cors: Record<string, string>): Promise<Response> {
@@ -35,11 +50,12 @@ export async function tratarEnvio(req: Request, supabase: any, cors: Record<stri
     // Itens precisam pertencer a uma cotação ativa e dentro do prazo
     // deno-lint-ignore no-explicit-any
     const cpIds = prices.map((p: any) => p.cotacao_produto_id);
-    const { data: validCps } = await supabase
+    const validCps = await lerPaginas((inicio, fim) => supabase
       .from("cotacao_produtos")
-      .select("id, cotacao_id, cotacoes!inner(status, prazo_resposta)")
+      .select("id, cotacao_id, cotacoes!inner(status, prazo_resposta)", { count: "exact" })
       .in("id", cpIds)
-      .eq("cotacoes.status", "ativa");
+      .eq("cotacoes.status", "ativa")
+      .order("id").range(inicio, fim));
 
     const nowMs = Date.now();
     // deno-lint-ignore no-explicit-any
@@ -54,11 +70,12 @@ export async function tratarEnvio(req: Request, supabase: any, cors: Record<stri
     const cotIds = Array.from(new Set(eligibleCps.map((cp: any) => cp.cotacao_id)));
     let linkedCotIds = new Set<string>();
     if (cotIds.length > 0) {
-      const { data: links } = await supabase
+      const links = await lerPaginas((inicio, fim) => supabase
         .from("cotacao_fornecedores")
-        .select("cotacao_id")
+        .select("cotacao_id", { count: "exact" })
         .eq("fornecedor_id", supplierId)
-        .in("cotacao_id", cotIds);
+        .in("cotacao_id", cotIds)
+        .order("id").range(inicio, fim));
       // deno-lint-ignore no-explicit-any
       linkedCotIds = new Set((links || []).map((l: any) => l.cotacao_id));
     }
@@ -76,25 +93,25 @@ export async function tratarEnvio(req: Request, supabase: any, cors: Record<stri
       .map((p: any) => ({ cotacao_produto_id: p.cotacao_produto_id, fornecedor_id: supplierId, preco: p.preco }));
     if (rows.length === 0) return json({ error: "Nenhum item válido para registrar." }, 400);
 
-    // Avaliação confidencial, em lote, uma única consulta por envio. Nunca bloqueia o envio:
+    // Avaliação confidencial, em lote, uma consulta paginada por envio. Nunca bloqueia o envio:
     // se as referências não estiverem disponíveis, segue sem alertas.
     let alertas: AlertaItem[] = [];
+    let avaliacaoDisponivel = true;
     // deno-lint-ignore no-explicit-any
     if (rows.some((r: any) => r.preco > 0)) {
       try {
-        const { data: refs, error: refErr } = await supabase.rpc("_ci_referencias", {
+        const refs = await lerPaginas((inicio, fim) => supabase.rpc("_ci_referencias", {
           _fornecedor_id: supplierId,
           // deno-lint-ignore no-explicit-any
           _cp_ids: rows.map((r: any) => r.cotacao_produto_id),
-        });
-        // Sem valores no registro: só o código do erro.
-        if (refErr) console.error("submit-precos referencias indisponiveis:", refErr.code ?? "erro");
-        else alertas = avaliarLote(rows, (refs || []) as ReferenciaItem[]);
+        }, { count: "exact" }).order("cotacao_produto_id").range(inicio, fim));
+        alertas = avaliarLote(rows, refs as ReferenciaItem[]);
       } catch (_e) {
+        avaliacaoDisponivel = false;
         console.error("submit-precos referencias indisponiveis");
       }
     }
-    const avaliacao = { versao: VERSAO_AVALIACAO, alertas };
+    const avaliacao = { versao: VERSAO_AVALIACAO, avaliacao_disponivel: avaliacaoDisponivel, alertas };
 
     if (somenteValidar) return json({ success: true, validado: true, count: rows.length, ...avaliacao });
 

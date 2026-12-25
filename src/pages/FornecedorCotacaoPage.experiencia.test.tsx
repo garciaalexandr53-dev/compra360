@@ -5,7 +5,7 @@ import FornecedorCotacaoPage from "./FornecedorCotacaoPage";
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(), rpc: vi.fn(),
-  status: "ativa", prazo: null as string | null,
+  status: "ativa", prazo: null as string | null, fonte: "proprio",
   existing: [] as Array<{ cotacao_produto_id: string; preco: number }>,
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: mocks.rpc, functions: { invoke: mocks.invoke } } }));
@@ -19,12 +19,12 @@ const abrir = () => render(<MemoryRouter initialEntries={["/fornecedor/token?loj
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.status = "ativa"; mocks.prazo = null; mocks.existing = [];
+  mocks.status = "ativa"; mocks.prazo = null; mocks.existing = []; mocks.fonte = "proprio";
   mocks.invoke.mockResolvedValue({ data: {}, error: null });
   mocks.rpc.mockImplementation(async (fn: string) => {
     if (fn === "get_supplier_info") return { data: [{ id: "f1", nome: "Fornecedor" }], error: null };
     if (fn === "get_cotacao_status_for_supplier") return { data: [{ cotacao_id: "c1", status: mocks.status, prazo_resposta: mocks.prazo, loja_nome: "Loja" }], error: null };
-    if (fn === "get_supplier_cotacao_produtos") return { data: produtos, error: null };
+    if (fn === "get_supplier_cotacao_produtos") return { data: produtos.map((p) => ({ ...p, referencia_fonte: p.id === "cp1" ? mocks.fonte : null })), error: null };
     if (fn === "get_supplier_existing_prices") return { data: mocks.existing, error: null };
     if (fn === "get_supplier_onboarding_state") return { data: [{ pedir_cnpj: true, pedir_consentimento: true, pedir_cidades: false, permite_skip: true, participa_rede: false }], error: null };
     return { data: null, error: null };
@@ -125,5 +125,29 @@ describe("Etapa 2A — ajuste local autorizado", () => {
       expect(screen.getByText(/Possível erro nas casas decimais/)).toBeInTheDocument();
       expect(input).toHaveValue("0,10");
     } finally { vi.useRealTimers(); }
+  });
+});
+
+
+describe("Etapa 2B — referências locais próprias", () => {
+  it.each(["global", "comprador"])("ignora fonte confidencial legada %s, inclusive no desenvolvimento", async (fonte) => {
+    mocks.fonte = fonte;
+    abrir(); const input = await screen.findByRole("textbox", { name: "Arroz" });
+    fireEvent.change(input, { target: { value: "12000" } }); fireEvent.blur(input);
+    expect(input).toHaveValue("120,00");
+    expect(screen.queryByRole("button", { name: /Usar R\$/ })).not.toBeInTheDocument();
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it("digitação e ajuste autorizado não consultam o servidor", async () => {
+    abrir(); const input = await screen.findByRole("textbox", { name: "Arroz" });
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("get_supplier_onboarding_state", expect.anything()));
+    const consultas = mocks.rpc.mock.calls.length;
+    fireEvent.change(input, { target: { value: "12000" } }); fireEvent.blur(input);
+    const ajustar = await screen.findByRole("button", { name: "Usar R$ 10,00 por unidade (÷ 12)" });
+    fireEvent.click(ajustar);
+    expect(input).toHaveValue("10,00");
+    expect(mocks.rpc.mock.calls.length).toBe(consultas);
+    expect(mocks.invoke).not.toHaveBeenCalled();
   });
 });
